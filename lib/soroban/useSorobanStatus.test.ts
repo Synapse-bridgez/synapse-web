@@ -38,6 +38,22 @@ describe("useSorobanStatus", () => {
     expect(result.current.status).toBe("error");
   });
 
+  it("clears the error and recovers after a successful retry (issue #577)", () => {
+    healthMock.mockReturnValue({ connected: false, error: "boom", lastEventTimestamp: null });
+    const { result, rerender } = renderHook(() => useSorobanStatus());
+    expect(result.current.status).toBe("error");
+
+    // A later probe succeeds and the provider clears its error.
+    healthMock.mockReturnValue({
+      connected: true,
+      error: null,
+      lastEventTimestamp: Date.now(),
+    });
+    rerender();
+
+    expect(result.current.status).toBe("connected");
+  });
+
   it("defaults failover surface when fields are absent", () => {
     healthMock.mockReturnValue({ connected: true, error: null, lastEventTimestamp: null });
     const { result } = renderHook(() => useSorobanStatus());

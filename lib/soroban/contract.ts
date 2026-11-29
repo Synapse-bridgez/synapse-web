@@ -45,6 +45,41 @@ const HEALTH_CHECK_INTERVAL_MS = 15_000;
  */
 const FAILURE_THRESHOLD = 2;
 
+/**
+ * Module-level cache of resolved contract ABIs keyed by contract id. The ABI
+ * for a given contract id is stable for the session, so resolving it once and
+ * reusing the value avoids re-running the lookup on every render.
+ */
+const contractAbiCache = new Map<string, unknown>();
+
+/**
+ * Returns the cached ABI for a contract id, or resolves it via `resolver` and
+ * stores the result. Concurrent callers for the same id share the in-flight
+ * promise so the resolver runs at most once per id.
+ */
+export function getCachedContractAbi<T>(
+  contractId: string,
+  resolver: () => Promise<T>
+): Promise<T> {
+  const cached = contractAbiCache.get(contractId);
+  if (cached !== undefined) {
+    return Promise.resolve(cached as T);
+  }
+  return resolver().then((abi) => {
+    contractAbiCache.set(contractId, abi);
+    return abi;
+  });
+}
+
+/** Clears the cached ABI for a contract id (or the whole cache when omitted). */
+export function invalidateContractAbiCache(contractId?: string): void {
+  if (contractId === undefined) {
+    contractAbiCache.clear();
+  } else {
+    contractAbiCache.delete(contractId);
+  }
+}
+
 export interface ContractCallResult {
   status: "SUCCESS" | "FAILED";
   hash: string;
@@ -242,8 +277,7 @@ export async function invokeContract(
   const sendResult = await server.sendTransaction(signedTx);
 
   if (sendResult.status === "ERROR") {
-    throw new Error(`Transaction rejected by network: ${sendResult.hash}`);
-  }
+    throw new Error(`Transac
 
   const final = await server.pollTransaction(sendResult.hash);
 
@@ -265,7 +299,16 @@ export async function simulateContractCall(
   args: xdr.ScVal[] = []
 ) {
   const server = new rpc.Server(rpcUrl);
-  const account = await server.getAccount(sourceAddress);
+  let account;
+  try {
+    account = await server.getAccount(sourceAddress);
+  } catch (cause) {
+    throw new Error(
+      `RPC account lookup failed for ${sourceAddress} at ${rpcUrl}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause }
+    );
+  }
+
   const contract = new Contract(contractId);
 
   const tx = new TransactionBuilder(account, {
@@ -276,7 +319,16 @@ export async function simulateContractCall(
     .setTimeout(30)
     .build();
 
-  const simulated = await server.simulateTransaction(tx);
+  let simulated;
+  try {
+    simulated = await server.simulateTransaction(tx);
+  } catch (cause) {
+    throw new Error(
+      `RPC simulateTransaction failed for ${method} on ${contractId} at ${rpcUrl}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause }
+    );
+  }
+
   if (rpc.Api.isSimulationError(simulated)) {
     throw new Error(simulated.error);
   }

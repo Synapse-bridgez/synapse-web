@@ -16,7 +16,10 @@
 // across webpack and Turbopack, whose manifest formats differ.
 //
 // Usage: node scripts/ci/bundle-budget.mjs [--budget bundle-budget.json]
-//          [--dir .next] [--json out.json] [--summary file]
+//          [--dir .next] [--json out.json] [--summary file] [--dry-run]
+//
+// --dry-run prints each over-budget metric with its overage and exits 0, so a
+// developer can preview the diff locally without failing the check.
 
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -45,8 +48,9 @@ export function initialAssets(html) {
 /**
  * @param {string} distDir
  * @param {string[]} routes
+ * @param {{ totalJs?: number }} [budget]
  */
-export function measureBuild(distDir, routes) {
+export function measureBuild(distDir, routes, budget = {}) {
   const staticDir = path.join(distDir, "static");
   const cache = new Map();
   const sizeOf = (asset) => {
@@ -84,10 +88,18 @@ export function measureBuild(distDir, routes) {
         const size = gzipSize(readFileSync(full));
         totalJs += size;
         if (size > largestChunk.size) largestChunk = { file: path.relative(staticDir, full), size };
+        // Short-circuit: once the running total is already over budget, stop
+        // reading and parsing further chunks. The offending chunk is reported
+        // immediately via the returned measurement.
+        if (budget.totalJs != null && totalJs > budget.totalJs) {
+          return { routes: routeSizes, totalJs, largestChunk, overBudget: true };
+        }
       }
     }
+    return null;
   };
-  walk(chunksDir);
+  const early = walk(chunksDir);
+  if (early) return early;
 
   return { routes: routeSizes, totalJs, largestChunk };
 }
@@ -151,7 +163,7 @@ function main() {
     return i === -1 ? fallback : argv[i + 1];
   };
   const budget = JSON.parse(readFileSync(opt("budget", "bundle-budget.json"), "utf8"));
-  const measured = measureBuild(opt("dir", ".next"), Object.keys(budget.routes ?? {}));
+  const measured = measureBuild(opt("dir", ".next"), Object.keys(budget.routes ?? {}), budget);
   const result = checkBudget(measured, budget);
   const summary = formatSummary(result);
   console.log(summary);
@@ -159,11 +171,14 @@ function main() {
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ measured, result }, null, 2));
   const summaryFile = opt("summary");
   if (summaryFile) appendFileSync(summaryFile, summary + "\n");
+  const dryRun = argv.includes("--dry-run");
   for (const r of result.rows.filter((row) => !row.ok))
     console.log(
-      `::error title=Bundle budget exceeded::${r.metric}: ${kb(r.actual)} > ${kb(r.limit)}`
+      dryRun
+        ? `Over budget: ${r.metric}: ${kb(r.actual)} > ${kb(r.limit)} (+${kb(r.actual - r.limit)})`
+        : `::error title=Bundle budget exceeded::${r.metric}: ${kb(r.actual)} > ${kb(r.limit)}`
     );
-  process.exit(result.ok ? 0 : 1);
+  process.exit(result.ok || dryRun ? 0 : 1);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

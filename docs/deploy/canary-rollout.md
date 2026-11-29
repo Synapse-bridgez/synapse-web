@@ -9,6 +9,21 @@
 | [`.github/workflows/canary-override.yml`](../../.github/workflows/canary-override.yml)     | Manual "roll back now" / "promote now"                   |
 | [`vercel.json`](../../vercel.json)                                                         | Stops Vercel's Git integration deploying `main` directly |
 
+## Exit codes
+
+The controller distinguishes a deliberate "do not promote" decision from a
+broken promotion check, so CI never treats a failed check as a successful
+promotion.
+
+| Code | Meaning                                                                 |
+| ---: | ----------------------------------------------------------------------- |
+|  `0` | Rollout completed (promoted to 100%) or stopped cleanly.                |
+|  `1` | The promotion check errored (network error, missing metric, bad API).   |
+|  `2` | Deliberate "do not promote" decision — the controller rolled back.      |
+
+On exit `1` the controller prints the failing step (`[canary] promotion check
+failed: …`) so the CI log points at the cause.
+
 ## How a deploy flows
 
 ```
@@ -176,3 +191,11 @@ previous deployment within about 60 s. Users only ever see the healthy build:
 the drill fails the probes, not the app. Afterwards, check the job summary and
 the Vercel Deployments page, which should show the rollback with its
 description.
+
+## Controller flags
+
+The controller accepts only the flags documented in its `--help` output: `run --canary <dpl_id> [--drill]`, `rollback [--reason "..."] [--to <dpl_id>]`, `promote`, and `status`. There is no separate promotion flag; use `promote` to skip remaining stages.
+
+### Migration
+
+Older runbooks referenced a `--promotion` flag that the controller no longer reads. Use `promote` instead.

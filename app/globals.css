@@ -121,6 +121,13 @@
   --bg-1: var(--bg1);
   --bg-2: var(--bg2);
   --bg-3: var(--bg3);
+  /* Solid (not translucent) so the ring meets WCAG 2.2 focus contrast on both themes. */
+  --focus-ring: var(--amber);
+}
+
+.shell-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 * {
@@ -369,15 +376,34 @@ body {
   }
 }
 
-/* Print receipt view (issue #102) */
+/* Print receipt view (issue #102, #446) */
 .tx-receipt-root {
   display: none;
 }
 
 @media print {
   /* Hide all normal app chrome; show only the receipt layout. */
-  body > *:not(.tx-receipt-root) {
+  body > *:not([data-print-root]):not(.tx-receipt-root) {
     display: none !important;
+  }
+
+  /* Shell chrome (header, tab bar, main, footer) and overlays never print. */
+  .shell-header,
+  .shell-nav,
+  .shell-main,
+  .toast-container,
+  .tx-detail-modal,
+  [role="dialog"],
+  [aria-modal="true"],
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
   }
 
   .tx-receipt-root {
@@ -390,12 +416,17 @@ body {
     margin: 0;
   }
 
+  [data-print-root] *,
   .tx-receipt-root * {
     color: #000 !important;
     background: transparent !important;
     box-shadow: none !important;
   }
 
+  .no-print {
+    display: none !important;
+  }
+  
   .tx-receipt-page {
     max-width: 100%;
     margin: 0;
@@ -474,5 +505,12 @@ body {
 
   @page {
     margin: 10mm;
+  }
+
+  /* Keep the receipt on a single page. */
+  .tx-receipt-root,
+  .tx-receipt-root * {
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }

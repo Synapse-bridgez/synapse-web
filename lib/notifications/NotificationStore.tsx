@@ -5,6 +5,7 @@ import {
   useReducer,
   useCallback,
   useEffect,
+  useMemo,
   type ReactNode,
 } from "react";
 import { useSorobanEvents } from "@/lib/soroban/SorobanProvider";
@@ -23,6 +24,30 @@ export interface AppNotification {
 }
 
 const MAX_NOTIFICATIONS = 50;
+const STORAGE_KEY = "synapse-notifications";
+
+function persistNotifications(notifications: AppNotification[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(notifications));
+  } catch {
+    // Storage write failed (quota exceeded, private mode, etc.).
+    // The in-memory store is NOT cleared — notifications remain visible for the session.
+  }
+}
+
+function loadPersistedNotifications(): AppNotification[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed as AppNotification[];
+  } catch {
+    return [];
+  }
+}
 
 interface State {
   notifications: AppNotification[];
@@ -81,6 +106,25 @@ export function useNotifications() {
   return useContext(NotificationContext);
 }
 
+/**
+ * Typed selector hook for the notification store.
+ *
+ * Reads the full context value and returns only the slice produced by
+ * `selector`, so consumers can subscribe to just what they need instead of
+ * the whole store. The selector should be a pure function of the context
+ * value; it is invoked on every render of the calling component.
+ *
+ * @example
+ * const unreadCount = useNotificationSelector((s) => s.unreadCount);
+ * const notifications = useNotificationSelector((s) => s.notifications);
+ */
+export function useNotificationSelector<T>(
+  selector: (state: NotificationContextValue) => T,
+): T {
+  const state = useContext(NotificationContext);
+  return selector(state);
+}
+
 function statusLabel(status?: string): string {
   if (!status) return status ?? "";
   const up = status.toUpperCase() as TxStatus;
@@ -89,9 +133,15 @@ function statusLabel(status?: string): string {
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, {
-    notifications: [],
+    notifications: loadPersistedNotifications(),
     seenEventIds: new Set<string>(),
   });
+
+  // Persist to storage after every change, but never lose the in-memory state
+  // when the write throws (quota exceeded, private mode, etc.).
+  useEffect(() => {
+    persistNotifications(state.notifications);
+  }, [state.notifications]);
 
   const events = useSorobanEvents();
 
@@ -133,12 +183,19 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((id: string) => dispatch({ type: "DISMISS", id }), []);
   const clearAll = useCallback(() => dispatch({ type: "CLEAR_ALL" }), []);
 
-  const unreadCount = state.notifications.filter((n) => !n.read).length;
+  const notifications = useMemo(() => state.notifications, [state.notifications]);
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications],
+  );
+
+  const value = useMemo<NotificationContextValue>(
+    () => ({ notifications, unreadCount, markAllRead, dismiss, clearAll }),
+    [notifications, unreadCount, markAllRead, dismiss, clearAll],
+  );
 
   return (
-    <NotificationContext.Provider
-      value={{ notifications: state.notifications, unreadCount, markAllRead, dismiss, clearAll }}
-    >
+    <NotificationContext.Provider value={value}>
       {children}
     </NotificationContext.Provider>
   );

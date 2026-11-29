@@ -37,6 +37,18 @@ describe("isSafeHttpUrl", () => {
     expect(isSafeHttpUrl("not a url")).toBe(false);
   });
 
+  it("rejects URLs with embedded credentials (userinfo)", () => {
+    expect(isSafeHttpUrl("https://user:pass@example.com")).toBe(false);
+    expect(isSafeHttpUrl("https://user@example.com")).toBe(false);
+    expect(isSafeHttpUrl("https://:pass@example.com")).toBe(false);
+    expect(isSafeHttpUrl("http://user:pass@example.com/path?q=1")).toBe(false);
+  });
+
+  it("still accepts clean URLs without userinfo", () => {
+    expect(isSafeHttpUrl("https://example.com/path?q=1")).toBe(true);
+    expect(isSafeHttpUrl("http://example.com")).toBe(true);
+  });
+
   it("rejects non-string input", () => {
     expect(isSafeHttpUrl(undefined)).toBe(false);
     expect(isSafeHttpUrl(null)).toBe(false);

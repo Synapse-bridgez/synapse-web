@@ -12,7 +12,7 @@
  */
 
 /** Schemes that are safe to render as a clickable `href`. */
-const SAFE_URL_SCHEMES = ['http:', 'https:'];
+const SAFE_URL_SCHEMES = ["http:", "https:"];
 
 /**
  * Returns true when `value` is a URL whose scheme is `http` or `https`.
@@ -22,7 +22,7 @@ const SAFE_URL_SCHEMES = ['http:', 'https:'];
  * values must be absolute and explicitly http(s).
  */
 export function isSafeHttpUrl(value: unknown): value is string {
-  if (typeof value !== 'string') {
+  if (typeof value !== "string") {
     return false;
   }
 
@@ -35,6 +35,13 @@ export function isSafeHttpUrl(value: unknown): value is string {
   try {
     parsed = new URL(trimmed);
   } catch {
+    return false;
+  }
+
+  // Reject embedded credentials (issue #573): `https://user:pass@host` would
+  // send those credentials to the target. A non-empty username or password is
+  // never legitimate for a chain- or user-supplied display link.
+  if (parsed.username !== "" || parsed.password !== "") {
     return false;
   }
 
@@ -62,8 +69,8 @@ export function toSafeHttpUrl(value: unknown): string | undefined {
  * escapes text content), but they must never be passed to `href`.
  */
 export function toSafeUrlLabel(value: unknown): string {
-  if (typeof value !== 'string') {
-    return '';
+  if (typeof value !== "string") {
+    return "";
   }
 
   return value.trim();

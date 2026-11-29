@@ -17,6 +17,19 @@ function toTxStatus(value: unknown): TxStatus | null {
 }
 
 /**
+ * Oldest-first order. Ties break on ledger, then tx id, then event id, so the
+ * fold does not depend on the order the RPC returned events.
+ */
+function compareEvents(a: NormalizedSorobanEvent, b: NormalizedSorobanEvent): number {
+  if (a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
+  if (a.ledger !== b.ledger) return a.ledger - b.ledger;
+  const aTx = a.txId ?? "";
+  const bTx = b.txId ?? "";
+  if (aTx !== bTx) return aTx < bTx ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
  * Folds live contract events over the mock baseline: `TransactionRegistered`
  * inserts a placeholder row for an unseen id, and `StatusChanged` updates the
  * status of a known row. Events for unknown ids are ignored.
@@ -25,7 +38,7 @@ export function mergeTransactionEvents(events: NormalizedSorobanEvent[]): Transa
   const result: Transaction[] = MOCK_TXS.map((tx) => ({ ...tx }));
   const index = new Map(result.map((tx, i) => [tx.id, i]));
 
-  for (const event of events) {
+  for (const event of [...events].sort(compareEvents)) {
     if (!event.txId) continue;
 
     if (event.type === "TransactionRegistered") {
@@ -160,6 +173,66 @@ export function mergeTransactions<T extends MergeableTransaction>(
     byId.set(tx.id, tx);
   }
   return Array.from(byId.values());
+}
+
+/** Where a transaction came from: the live feed or a cached snapshot. */
+export type TransactionSource = "live" | "cached";
+
+/** The fields the timestamp merge orders and de-duplicates on. */
+export interface TimestampMergeable {
+  id?: string;
+  timestamp: number;
+  ledger?: number;
+  source?: TransactionSource;
+}
+
+/**
+ * Comparator for merging live and cached transactions.
+ *
+ * Orders by `timestamp` descending (freshest first). On equal timestamps the
+ * live source wins over a cached one; if both are live, the higher ledger
+ * sequence wins. The result is a total order suitable for `Array.prototype.sort`.
+ */
+export function compareForTimestampMerge(a: TimestampMergeable, b: TimestampMergeable): number {
+  if (b.timestamp !== a.timestamp) return b.timestamp - a.timestamp;
+
+  const aLive = a.source === "live" ? 1 : 0;
+  const bLive = b.source === "live" ? 1 : 0;
+  if (aLive !== bLive) return bLive - aLive;
+
+  return (b.ledger ?? 0) - (a.ledger ?? 0);
+}
+
+/**
+ * Merge cached and live transactions into one list sorted by timestamp
+ * descending.
+ *
+ * Each item is tagged with its source (cached items default to `cached`, live
+ * items to `live`). When the same id appears more than once, the copy that
+ * sorts first under {@link compareForTimestampMerge} is kept — so a live event
+ * wins over a cached one at the same timestamp, and the higher ledger wins
+ * between two live events. Items without an id are all kept.
+ */
+export function mergeLiveAndCached<T extends TimestampMergeable>(cached: T[], live: T[]): T[] {
+  const tagged: T[] = [
+    ...cached.map((tx) => ({ ...tx, source: tx.source ?? "cached" }) as T),
+    ...live.map((tx) => ({ ...tx, source: tx.source ?? "live" }) as T),
+  ];
+
+  const byId = new Map<string, T>();
+  const withoutId: T[] = [];
+  for (const item of tagged) {
+    if (item.id === undefined || item.id === "") {
+      withoutId.push(item);
+      continue;
+    }
+    const prev = byId.get(item.id);
+    if (!prev || compareForTimestampMerge(item, prev) < 0) {
+      byId.set(item.id, item);
+    }
+  }
+
+  return [...byId.values(), ...withoutId].sort(compareForTimestampMerge);
 }
 
 /**

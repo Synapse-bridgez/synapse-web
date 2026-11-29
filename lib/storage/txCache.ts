@@ -6,9 +6,12 @@ import type { Transaction } from "@/lib/types";
  * event ages out of the RPC event window, the cached copy is what keeps the
  * Analytics tab and deep-history search useful across page reloads.
  *
- * When IndexedDB is unavailable (private browsing, disabled storage, SSR) the
- * cache degrades gracefully to an in-memory-only store so callers never need
- * to branch on availability.
+ * The cache is bounded (issue #570): once the retention cap is exceeded the
+ * least-recently-used records are evicted. Reads and writes both refresh an
+ * entry's recency, and the entry just written is never the one evicted. When
+ * IndexedDB is unavailable (private browsing, disabled storage, SSR) the cache
+ * degrades gracefully to an in-memory-only store so callers never need to
+ * branch on availability.
  */
 
 const DB_NAME = "handsoff-tx-cache";
@@ -16,11 +19,16 @@ const DB_VERSION = 1;
 const STORE_NAME = "transactions";
 const INDEX_TIMESTAMP = "by_timestamp";
 
-/** Default retention cap; bounds storage growth. Configurable per instance. */
+/**
+ * Default retention cap; bounds storage growth. 5000 comfortably covers the
+ * RPC event window (a few thousand ledgers) without letting an unbounded
+ * long-running session accumulate every transaction it has ever seen.
+ * Configurable per instance.
+ */
 export const DEFAULT_RETENTION_CAP = 5000;
 
 export interface TxCacheOptions {
-  /** Maximum number of records retained; oldest are evicted first. */
+  /** Maximum number of records retained; least-recently-used are evicted first. */
   retentionCap?: number;
   /** Override the database name (useful for tests). */
   dbName?: string;
@@ -75,6 +83,13 @@ export class TxCache {
   private dbPromise: Promise<IDBDatabase | null> | null = null;
   /** In-memory fallback used when IndexedDB is unavailable. */
   private memory = new Map<string, Transaction>();
+  /**
+   * Monotonic recency clock. Higher values mean more recently used. Kept in
+   * memory (not persisted) so the persisted shape stays unchanged; entries
+   * without a recorded recency fall back to their `timestamp` for ordering.
+   */
+  private accessSeq = 0;
+  private lastAccess = new Map<string, number>();
 
   constructor(options: TxCacheOptions = {}) {
     this.retentionCap = options.retentionCap ?? DEFAULT_RETENTION_CAP;
@@ -84,6 +99,16 @@ export class TxCache {
   /** True when the persistent IndexedDB backend is usable. */
   get isPersistent(): boolean {
     return isIndexedDBAvailable();
+  }
+
+  private touch(id: string): void {
+    this.accessSeq += 1;
+    this.lastAccess.set(id, this.accessSeq);
+  }
+
+  /** Recency rank for an entry; falls back to its timestamp when unknown. */
+  private recency(id: string, fallbackTimestamp: number): number {
+    return this.lastAccess.get(id) ?? fallbackTimestamp;
   }
 
   private openDb(): Promise<IDBDatabase | null> {
@@ -113,10 +138,13 @@ export class TxCache {
     return this.dbPromise;
   }
 
-  /** Persists a batch of observed transactions, evicting oldest beyond the cap. */
+  /** Persists a batch of observed transactions, evicting LRU beyond the cap. */
   async putMany(txs: Transaction[]): Promise<void> {
     if (txs.length === 0) return;
     const normalized = txs.map(normalizeTx);
+
+    // A write refreshes recency; the entry just written must never be evicted.
+    for (const tx of normalized) this.touch(tx.id);
 
     const db = await this.openDb();
     if (!db) {
@@ -130,33 +158,49 @@ export class TxCache {
       const store = tx.objectStore(STORE_NAME);
       for (const record of normalized) store.put(record);
       await transactionDone(tx);
-      await this.evictDb(db);
-    } catch {
-      // Fall back to memory if the write fails for any reason.
+    } catch (err) {
+      // Fall back to memory if the write fails for any reason (e.g. quota).
+      console.warn("txCache: write failed, using in-memory fallback", err);
       for (const record of normalized) this.memory.set(record.id, record);
       this.evictMemory();
+      return;
+    }
+
+    // Eviction is best-effort: a failure here must not discard a successful write.
+    try {
+      await this.evictDb(db);
+    } catch (err) {
+      console.warn("txCache: eviction failed", err);
     }
   }
 
-  /** Returns all cached transactions, newest first. */
+  /** Returns all cached transactions, newest first. Reading refreshes recency. */
   async getAll(): Promise<Transaction[]> {
     const db = await this.openDb();
     if (!db) {
-      return Array.from(this.memory.values()).sort((a, b) => b.timestamp - a.timestamp);
+      const records = Array.from(this.memory.values()).sort((a, b) => b.timestamp - a.timestamp);
+      for (const record of records) this.touch(record.id);
+      return records;
     }
     try {
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
-      const records = await requestToPromise<Transaction[]>(store.getAll());
-      return records.sort((a, b) => b.timestamp - a.timestamp);
+      const records = (await requestToPromise<Transaction[]>(store.getAll())).sort(
+        (a, b) => b.timestamp - a.timestamp
+      );
+      for (const record of records) this.touch(record.id);
+      return records;
     } catch {
-      return Array.from(this.memory.values()).sort((a, b) => b.timestamp - a.timestamp);
+      const records = Array.from(this.memory.values()).sort((a, b) => b.timestamp - a.timestamp);
+      for (const record of records) this.touch(record.id);
+      return records;
     }
   }
 
   /** Removes every cached record. */
   async clear(): Promise<void> {
     this.memory.clear();
+    this.lastAccess.clear();
     const db = await this.openDb();
     if (!db) return;
     try {
@@ -170,9 +214,15 @@ export class TxCache {
 
   private evictMemory(): void {
     if (this.memory.size <= this.retentionCap) return;
-    const ordered = Array.from(this.memory.values()).sort((a, b) => a.timestamp - b.timestamp);
+    const ordered = Array.from(this.memory.entries()).sort(
+      ([aId, a], [bId, b]) => this.recency(aId, a.timestamp) - this.recency(bId, b.timestamp)
+    );
     const excess = this.memory.size - this.retentionCap;
-    for (let i = 0; i < excess; i++) this.memory.delete(ordered[i]!.id);
+    for (let i = 0; i < excess; i++) {
+      const [id] = ordered[i]!;
+      this.memory.delete(id);
+      this.lastAccess.delete(id);
+    }
   }
 
   private async evictDb(db: IDBDatabase): Promise<void> {
@@ -180,25 +230,23 @@ export class TxCache {
     const count = await requestToPromise<number>(countTx.objectStore(STORE_NAME).count());
     if (count <= this.retentionCap) return;
 
-    const excess = count - this.retentionCap;
+    // Determine the least-recently-used ids to drop. Reading here must not
+    // refresh recency, so the raw records are fetched directly.
+    const readTx = db.transaction(STORE_NAME, "readonly");
+    const records = await requestToPromise<Transaction[]>(readTx.objectStore(STORE_NAME).getAll());
+    const ordered = records.sort(
+      (a, b) => this.recency(a.id, a.timestamp) - this.recency(b.id, b.timestamp)
+    );
+    const excess = records.length - this.retentionCap;
+    const toEvict = ordered.slice(0, excess).map((record) => record.id);
+    if (toEvict.length === 0) return;
+
     const tx = db.transaction(STORE_NAME, "readwrite");
     const store = tx.objectStore(STORE_NAME);
-    const index = store.index(INDEX_TIMESTAMP);
-    let removed = 0;
-    await new Promise<void>((resolve, reject) => {
-      const cursorReq = index.openCursor();
-      cursorReq.onsuccess = () => {
-        const cursor = cursorReq.result;
-        if (!cursor || removed >= excess) {
-          resolve();
-          return;
-        }
-        cursor.delete();
-        removed++;
-        cursor.continue();
-      };
-      cursorReq.onerror = () => reject(cursorReq.error);
-    });
+    for (const id of toEvict) {
+      store.delete(id);
+      this.lastAccess.delete(id);
+    }
     await transactionDone(tx);
   }
 }

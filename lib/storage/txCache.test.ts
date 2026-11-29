@@ -34,7 +34,7 @@ describe("DEFAULT_RETENTION_CAP", () => {
   it("is used when no retentionCap option is given", async () => {
     const cache = new TxCache();
     const txs = Array.from({ length: DEFAULT_RETENTION_CAP + 3 }, (_, i) =>
-      buildMockTx({ id: `tx-${i}`, timestamp: i }),
+      buildMockTx({ id: `tx-${i}`, timestamp: i })
     );
     await cache.putMany(txs);
     const all = await cache.getAll();
@@ -107,50 +107,27 @@ describe("TxCache (in-memory fallback)", () => {
     expect(all.map((t) => t.id)).toEqual(["c", "b"]);
   });
 
+  it("evicts the least-recently-used entry, not the just-written one (issue #570)", async () => {
+    const cache = new TxCache({ retentionCap: 2 });
+    await cache.putMany([makeTx("a", 1), makeTx("b", 2)]);
+    // Reading "a" makes it the most recently used; "b" is now the LRU victim.
+    expect((await cache.getAll()).map((t) => t.id)).toEqual(["b", "a"]);
+    await cache.putMany([makeTx("c", 3)]);
+    const all = await cache.getAll();
+    expect(all.map((t) => t.id).sort()).toEqual(["a", "c"]);
+  });
+
+  it("keeps the cache bounded to the cap across many writes", async () => {
+    const cache = new TxCache({ retentionCap: 3 });
+    for (let i = 0; i < 50; i++) {
+      await cache.putMany([makeTx(`tx-${i}`, i)]);
+    }
+    expect(await cache.getAll()).toHaveLength(3);
+  });
+
   it("clear removes all records", async () => {
     const cache = new TxCache();
     await cache.putMany([makeTx("a", 1)]);
-    await cache.clear();
-    expect(await cache.getAll()).toEqual([]);
-  });
-});
-    const cache = new TxCache();
-    await cache.putMany([]);
-    expect(await cache.getAll()).toEqual([]);
-  });
-
-  it("stores records and returns them newest first", async () => {
-    const cache = new TxCache();
-    await cache.putMany([
-      buildMockTx({ id: "old", timestamp: 1 }),
-      buildMockTx({ id: "new", timestamp: 3 }),
-      buildMockTx({ id: "mid", timestamp: 2 }),
-    ]);
-    expect((await cache.getAll()).map((t) => t.id)).toEqual(["new", "mid", "old"]);
-  });
-
-  it("upserts by id", async () => {
-    const cache = new TxCache();
-    await cache.putMany([buildMockTx({ id: "a", status: "PENDING" })]);
-    await cache.putMany([buildMockTx({ id: "a", status: "COMPLETED" })]);
-    const all = await cache.getAll();
-    expect(all).toHaveLength(1);
-    expect(all[0].status).toBe("COMPLETED");
-  });
-
-  it("evicts oldest records beyond retentionCap", async () => {
-    const cache = new TxCache({ retentionCap: 2 });
-    await cache.putMany([
-      buildMockTx({ id: "a", timestamp: 1 }),
-      buildMockTx({ id: "b", timestamp: 2 }),
-      buildMockTx({ id: "c", timestamp: 3 }),
-    ]);
-    expect((await cache.getAll()).map((t) => t.id)).toEqual(["c", "b"]);
-  });
-
-  it("clear removes everything", async () => {
-    const cache = new TxCache();
-    await cache.putMany([buildMockTx({ id: "a" })]);
     await cache.clear();
     expect(await cache.getAll()).toEqual([]);
   });

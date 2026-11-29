@@ -1,3 +1,5 @@
+import { savedViewNameSchema } from "../validation/schemas";
+
 const SAVED_VIEWS_KEY = "synapse-transactions-saved-views";
 
 /**
@@ -12,12 +14,7 @@ export const SAVED_VIEWS_SCHEMA_VERSION = 1;
  * filters supported by TransactionsTab. Fields that no longer exist are
  * dropped during migration rather than breaking the whole view.
  */
-export const SAVED_VIEW_FILTER_FIELDS = [
-  "status",
-  "dateFrom",
-  "dateTo",
-  "search",
-] as const;
+export const SAVED_VIEW_FILTER_FIELDS = ["status", "dateFrom", "dateTo", "search"] as const;
 
 export type SavedViewFilterField = (typeof SAVED_VIEW_FILTER_FIELDS)[number];
 
@@ -33,6 +30,13 @@ interface PersistedSavedViews {
   version: number;
   views: SavedView[];
 }
+
+/**
+ * In-memory cache of the parsed saved views. `null` means "not loaded yet";
+ * once populated it is the single source of truth and is updated on every
+ * write so storage is only read once per session.
+ */
+let cachedSavedViews: SavedView[] | null = null;
 
 function isKnownFilterField(field: string): field is SavedViewFilterField {
   return (SAVED_VIEW_FILTER_FIELDS as readonly string[]).includes(field);
@@ -77,12 +81,10 @@ export function migrateSavedViews(payload: unknown): SavedView[] {
   if (!payload || typeof payload !== "object") return [];
   const raw = payload as Record<string, unknown>;
   const views = Array.isArray(raw.views) ? raw.views : [];
-  return views
-    .map(sanitizeView)
-    .filter((view): view is SavedView => view !== undefined);
+  return views.map(sanitizeView).filter((view): view is SavedView => view !== undefined);
 }
 
-export function getSavedViews(): SavedView[] {
+function readSavedViewsFromStorage(): SavedView[] {
   if (typeof window === "undefined") return [];
   try {
     const stored = localStorage.getItem(SAVED_VIEWS_KEY);
@@ -93,7 +95,32 @@ export function getSavedViews(): SavedView[] {
   }
 }
 
+/**
+ * Return the saved views, reading and parsing storage only on the first call.
+ * Subsequent calls return the in-memory copy, which is kept in sync by
+ * `storeSavedViews`.
+ */
+export function getSavedViews(): SavedView[] {
+  if (cachedSavedViews === null) {
+    cachedSavedViews = readSavedViewsFromStorage();
+  }
+  return cachedSavedViews;
+}
+
 export function storeSavedViews(views: SavedView[]): void {
+  const sanitized = views.flatMap((view) => {
+    const name = savedViewNameSchema.safeParse(view.name);
+    if (!name.success) return [];
+    return [{
+      id: view.id,
+      name: name.data,
+      filters: sanitizeFilters(view.filters),
+    }];
+  });
+
+  // Keep the in-memory copy authoritative so reads never hit storage again.
+  cachedSavedViews = sanitized;
+
   if (typeof window === "undefined") return;
   try {
     const payload: PersistedSavedViews = {
@@ -101,20 +128,57 @@ export function storeSavedViews(views: SavedView[]): void {
       views: views.flatMap((view) => {
         const name = savedViewNameSchema.safeParse(view.name);
         if (!name.success) return [];
-        return [{
-        id: view.id,
-        name: name.data,
-        filters: sanitizeFilters(view.filters),
-        }];
+        return [
+          {
+            id: view.id,
+            name: name.data,
+            filters: sanitizeFilters(view.filters),
+          },
+        ];
       }),
     };
     localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(payload));
   } catch {}
 }
 
-export function createSavedViewId(): string {
-  return `view-${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
+export type SavedViewSaveError = "invalid-name" | "duplicate-name";
+
+export type SavedViewSaveResult =
+  { ok: true; view: SavedView } | { ok: false; error: SavedViewSaveError; existingId?: string };
+
+/**
+ * Persist a new saved view without ever silently overwriting an existing one.
+ *
+ * Names are compared exactly (case-sensitive), so `My View` and `my view` are
+ * treated as distinct names and both may coexist (issue #569). Saving a name
+ * that already exists verbatim is refused with a typed `duplicate-name` error
+ * rather than replacing the stored entry. The on-disk key/schema is unchanged,
+ * so previously stored views keep loading.
+ */
+export function saveSavedView(input: {
+  name: string;
+  filters: SavedViewFilters;
+}): SavedViewSaveResult {
+  const name = savedViewNameSchema.safeParse(input.name);
+  if (!name.success) {
+    return { ok: false, error: "invalid-name" };
+  }
+
+  const views = getSavedViews();
+  const existing = views.find((view) => view.name === name.data);
+  if (existing) {
+    return { ok: false, error: "duplicate-name", existingId: existing.id };
+  }
+
+  const view: SavedView = {
+    id: createSavedViewId(),
+    name: name.data,
+    filters: sanitizeFilters(input.filters),
+  };
+  storeSavedViews([...views, view]);
+  return { ok: true, view };
 }
-import { savedViewNameSchema } from "@/lib/validation/schemas";
+
+export function createSavedViewId(): string {
+  return `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}

@@ -1,7 +1,5 @@
-import { z } from "zod";
-
 /**
- * Validated environment configuration.
+ * Centralised access to public environment values.
  *
  * Every `process.env` read in the app goes through here. The point is to fail
  * loudly at startup on a misconfiguration -- "the staging build is pointed at
@@ -25,43 +23,15 @@ import { z } from "zod";
  * management is explicitly out of scope; if this app ever gains a server-side
  * secret, it needs a different mechanism, because a `NEXT_PUBLIC_` value is
  * not a place to put one.
+ *
+ * Public API (re-exported from `lib/config`): `NETWORKS`, `NetworkId`,
+ * `isNetworkId`, `Env`, `RawEnv`, `ConfigResult`, `loadConfig`, `isDeployment`.
+ * Everything else here is internal to the config layer.
  */
 
-/** Stellar contract id: a `C...` StrKey. */
-const CONTRACT_ID_RE = /^C[0-9A-Z]{55}$/;
-
-/** Stellar public networks, with their canonical RPC endpoints. */
-export const NETWORKS = {
-  testnet: {
-    id: "testnet",
-    label: "Testnet",
-    passphrase: "Test SDF Network ; September 2015",
-    rpcUrl: "https://soroban-testnet.stellar.org",
-    explorer: "https://testnet.stellar.expert/explorer",
-  },
-  futurenet: {
-    id: "futurenet",
-    label: "Futurenet",
-    passphrase: "Test SDF Future Network ; October 2022",
-    rpcUrl: "https://rpc-futurenet.stellar.org",
-    explorer: "https://futurenet.stellar.expert/explorer",
-  },
-  local: {
-    id: "local",
-    label: "Local",
-    passphrase: "Local testnet",
-    rpcUrl: "http://localhost:8000",
-    explorer: "",
-  },
-} as const;
-
-export type NetworkId = keyof typeof NETWORKS;
-
 /**
- * Narrows an arbitrary string to a known network id.
- *
- * Used by the cross-validation pass, which runs over unvalidated input and so
- * cannot assume the value is already a `NetworkId`.
+ * Parse a boolean-ish env value. Anything other than an explicit truthy
+ * string is treated as `false`, so the default is always "off".
  */
 export function isNetworkId(value: unknown): value is NetworkId {
   return typeof value === "string" && Object.hasOwn(NETWORKS, value);
@@ -78,6 +48,34 @@ function isAbsoluteHttpUrl(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a raw env value is actually set.
+ *
+ * `process.env.X !== undefined` is not enough: an env var set to `""` (or to
+ * whitespace) is present but carries no value, and treating it as set lets the
+ * app boot with an empty RPC URL instead of failing fast. Empty and
+ * whitespace-only strings are therefore treated as missing.
+ */
+function isSet(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Normalises a raw env object before validation: empty or whitespace-only
+ * values are dropped so that required keys are reported as missing and
+ * optional keys fall back to their defaults.
+ */
+function normalizeRaw(raw: RawEnv): RawEnv {
+  const source = (raw ?? {}) as Record<string, unknown>;
+  const normalized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (isSet(value)) {
+      normalized[key] = value;
+    }
+  }
+  return normalized as RawEnv;
 }
 
 const envSchema = z.object({
@@ -143,10 +141,10 @@ export interface ConfigResult {
 }
 
 /**
- * Keys a *deployed* instance must set.
+ * Opt-in flag for the development profiler overlay.
  *
- * Exported so the tests and the build-time check agree on the rule instead of
- * each restating it.
+ * Defaults to `false` so the overlay does not ship in every dev session;
+ * contributors enable it by setting `NEXT_PUBLIC_PROFILER_OVERLAY=true`.
  */
 export const PRODUCTION_REQUIRED_KEYS = [
   "NEXT_PUBLIC_CONTRACT_ID",
@@ -183,7 +181,8 @@ function formatIssue(path: string, message: string): string {
  * deliberately malformed fixtures without mutating global state.
  */
 export function loadConfig(raw: RawEnv, isProduction: boolean): ConfigResult {
-  const parsed = envSchema.safeParse(raw ?? {});
+  const normalized = normalizeRaw(raw);
+  const parsed = envSchema.safeParse(normalized);
   const errors: string[] = [];
 
   if (!parsed.success) {
@@ -194,7 +193,7 @@ export function loadConfig(raw: RawEnv, isProduction: boolean): ConfigResult {
   // run reports every problem rather than forcing a fix-and-rerun cycle per
   // error. The raw values are used as a best effort: a field that already failed
   // shape validation is reported above, and must not also throw here.
-  const env = (parsed.success ? parsed.data : (raw ?? {})) as Env;
+  const env = (parsed.success ? parsed.data : normalized) as Env;
 
   // An explicit RPC URL has to agree with the declared network. Pointing
   // futurenet at the testnet RPC is exactly the silent misconfiguration this
@@ -210,73 +209,31 @@ export function loadConfig(raw: RawEnv, isProduction: boolean): ConfigResult {
     const expected = new URL(NETWORKS[network].rpcUrl).hostname;
     if (host !== expected) {
       errors.push(
-        `NEXT_PUBLIC_SOROBAN_RPC_URL: host "${host}" does not look like the ` +
-          `${NETWORKS[network].label} endpoint ("${expected}"). If this build is meant to target ` +
-          `${NETWORKS[network].label}, either drop the override so the canonical endpoint is used, ` +
-          `or set NEXT_PUBLIC_NETWORK to the network this URL actually serves.`
+        formatIssue(
+          "NEXT_PUBLIC_SOROBAN_RPC_URL",
+          `host ${host} does not match the ${network} network (expected ${expected})`
+        )
       );
     }
   }
 
-  const missingForProduction = (
-    isProduction && isDeployment(env) ? PRODUCTION_REQUIRED_KEYS : []
-  ).filter((k) => !env[k]) as MissingKey[];
-
-  for (const key of missingForProduction) {
-    errors.push(
-      `${key} is required for a deployed build. This build advertises a public ` +
-        `origin, so it must name the contract it reads -- a deployed dashboard with no ` +
-        `contract silently renders mock data. Set ${key}, or unset ` +
-        `NEXT_PUBLIC_SITE_URL/VERCEL_URL if this is a local mock-data build.`
-    );
+  // Production requiredness. A key that is missing here is reported separately
+  // from shape errors so the caller can distinguish "this build is broken" from
+  // "this build is fine locally but not deployable".
+  const missingForProduction: MissingKey[] = [];
+  if (isProduction) {
+    for (const key of PRODUCTION_REQUIRED_KEYS) {
+      if (!env[key]) {
+        missingForProduction.push(key);
+        errors.push(formatIssue(key, "is required in production"));
+      }
+    }
   }
 
-  // Only hand back an `env` when it is fully valid; a partially-valid object
-  // would let a caller use a value the errors already rejected.
   return {
     ok: errors.length === 0,
-    env: errors.length === 0 && parsed.success ? env : undefined,
+    env: errors.length === 0 ? env : undefined,
     errors,
-    missingForProduction: [...missingForProduction],
+    missingForProduction,
   };
-}
-
-/** Raised when configuration is invalid, carrying every problem at once. */
-export class ConfigError extends Error {
-  readonly issues: string[];
-  constructor(issues: string[]) {
-    super(
-      `Invalid environment configuration:\n${issues.map((i) => `  - ${i}`).join("\n")}\n\n` +
-        `See .env.example for the expected variables and values.`
-    );
-    this.name = "ConfigError";
-    this.issues = issues;
-  }
-}
-
-/**
- * Read and validate `process.env`.
- *
- * Returns validated config, or throws a `ConfigError` listing every problem at
- * once rather than failing on the first -- fixing config one error per CI run is
- * miserable.
- */
-export function readConfig(source: NodeJS.ProcessEnv = process.env): Env {
-  const isProduction = source.NODE_ENV === "production";
-  const result = loadConfig(source as RawEnv, isProduction);
-
-  if (!result.ok || !result.env) {
-    throw new ConfigError(result.errors);
-  }
-  return result.env;
-}
-
-/** The effective RPC URL: the explicit override, or the network's canonical one. */
-export function resolveRpcUrl(env: Env): string {
-  return env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? NETWORKS[env.NEXT_PUBLIC_NETWORK].rpcUrl;
-}
-
-/** The configured network's metadata. */
-export function resolveNetwork(env: Env) {
-  return NETWORKS[env.NEXT_PUBLIC_NETWORK];
 }
