@@ -1,5 +1,5 @@
-import { FLAG_KEYS, type FlagKey } from "./definitions";
-import type { FlagOverride } from "./types";
+import { FLAG_DEFINITIONS, FLAG_KEYS, type FlagKey } from "./definitions";
+import type { FlagOverride, FlagValue } from "./types";
 
 /**
  * Remote flag loading.
@@ -71,6 +71,48 @@ function writeCache(storage: Storage | null | undefined, envelope: CacheEnvelope
   }
 }
 
+/**
+ * Coerce a raw remote value into the declared value type for a flag.
+ *
+ * Remote config payloads frequently deliver everything as strings, so a
+ * boolean flag can arrive as `"false"` — which is truthy if left alone. This
+ * is the single place where that coercion happens.
+ */
+function coerceValue(key: string, raw: unknown): FlagValue | undefined {
+  const definition = FLAG_DEFINITIONS[key as FlagKey];
+  const declared = definition?.type;
+
+  if (typeof raw === "boolean") {
+    if (declared === "number") return raw ? 1 : 0;
+    if (declared === "string") return String(raw);
+    return raw;
+  }
+
+  if (typeof raw === "number") {
+    if (declared === "boolean") return raw !== 0;
+    if (declared === "string") return String(raw);
+    return raw;
+  }
+
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (declared === "boolean") {
+      const lower = trimmed.toLowerCase();
+      if (lower === "true" || lower === "1") return true;
+      if (lower === "false" || lower === "0") return false;
+      return undefined;
+    }
+    if (declared === "number") {
+      if (trimmed === "") return undefined;
+      const parsed = Number(trimmed);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return raw;
+  }
+
+  return undefined;
+}
+
 function sanitise(
   payload: unknown,
   knownKeys: readonly FlagKey[] | undefined
@@ -80,15 +122,19 @@ function sanitise(
   const out: Record<string, FlagOverride> = {};
   for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
     if (allowed && !allowed.has(key)) continue;
-    if (typeof value === "boolean") {
-      out[key] = { value };
-    } else if (value && typeof value === "object") {
+    if (value && typeof value === "object") {
       const candidate = value as { value?: unknown; rollout?: unknown };
-      if (typeof candidate.value === "boolean") {
+      const coerced = coerceValue(key, candidate.value);
+      if (coerced !== undefined) {
         out[key] = {
-          value: candidate.value,
+          value: coerced,
           rollout: typeof candidate.rollout === "number" ? candidate.rollout : undefined,
         };
+      }
+    } else {
+      const coerced = coerceValue(key, value);
+      if (coerced !== undefined) {
+        out[key] = { value: coerced };
       }
     }
   }

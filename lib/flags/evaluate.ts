@@ -93,7 +93,9 @@ export interface ResolveOptions {
 export function resolveFlag(flag: FlagDefinition, options: ResolveOptions): ResolvedFlag {
   const { remote, env, subjectId, stale = false } = options;
 
-  const remoteHasValue = typeof remote?.value === "boolean";
+  // Remote values arrive already coerced to the flag's declared type by
+  // `remoteConfig`; no string parsing happens here.
+  const remoteHasValue = remote?.value !== undefined;
   const envOn = env !== undefined && env !== "" && env !== "0" && env !== "false";
 
   let value: FlagValue;

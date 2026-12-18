@@ -1,6 +1,17 @@
+/**
+ * Closed union of transaction statuses produced by the RPC/merge layer
+ * (`lib/soroban/useLiveTransactions.ts`, `lib/soroban/transactionMerge.ts`).
+ */
+export type TransactionStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+/** True when the status is final and no further transitions are expected. */
+export function isTerminalStatus(status: TransactionStatus): boolean {
+  return status === 'COMPLETED' || status === 'FAILED';
+}
+
 /** One entry in a transaction's status history, as shown on a printed receipt. */
 export interface TransactionStatusEntry {
-  status: string;
+  status: TransactionStatus;
   timestamp?: string | number | null;
   detail?: string | null;
 }
@@ -12,7 +23,7 @@ export interface TransactionStatusEntry {
  */
 export interface Transaction {
   hash: string;
-  status: string;
+  status: TransactionStatus;
   ledger?: number | string | null;
   sourceAccount?: string | null;
   destination?: string | null;

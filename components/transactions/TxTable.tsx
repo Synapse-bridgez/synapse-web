@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { AMBER, BG3, BORDER, DIM, MONO } from "@/lib/constants";
 import { shortId, elapsed, formatAmount } from "@/lib/utils";
+import { isTerminalStatus, type TransactionStatus } from "@/lib/soroban/types";
 import type { Transaction } from "@/lib/types";
 
 const PAGE_SIZE = 15;
@@ -37,6 +38,12 @@ const AMOUNT_STYLE: CSSProperties = { ...ASSET_STYLE, color: "#fff" };
 const ADDRESS_STYLE: CSSProperties = { ...ID_STYLE, color: DIM };
 const RETRIES_STYLE: CSSProperties = { ...ASSET_STYLE, color: DIM, textAlign: "center" };
 const AGE_STYLE: CSSProperties = { ...ASSET_STYLE, color: DIM };
+const TERMINAL_ROW_STYLE: CSSProperties = { ...ROW_STYLE, opacity: 0.75 };
+const TERMINAL_CARD_STYLE: CSSProperties = { ...CARD_STYLE, opacity: 0.75 };
+
+function rowStyleFor(status: TransactionStatus): CSSProperties {
+  return isTerminalStatus(status) ? TERMINAL_ROW_STYLE : ROW_STYLE;
+}
 
 interface TxRowProps {
   tx: Transaction;
@@ -64,7 +71,7 @@ const TxRow = memo(function TxRow({ tx, onSelect }: TxRowProps) {
   return (
     <tr
       onClick={() => onSelect(tx)}
-      style={ROW_STYLE}
+      style={rowStyleFor(tx.status)}
       onMouseEnter={(event) => (event.currentTarget.style.background = BG3)}
       onMouseLeave={(event) => (event.currentTarget.style.background = "transparent")}
     >
@@ -135,7 +142,7 @@ const TxCard = memo(function TxCard({ tx, onSelect }: TxRowProps) {
   return (
     <div
       onClick={() => onSelect(tx)}
-      style={CARD_STYLE}
+      style={isTerminalStatus(tx.status) ? TERMINAL_CARD_STYLE : CARD_STYLE}
       onMouseEnter={(event) => (event.currentTarget.style.background = BG3)}
       onMouseLeave={(event) => (event.currentTarget.style.background = "transparent")}
     >

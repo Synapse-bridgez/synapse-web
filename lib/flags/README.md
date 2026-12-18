@@ -44,6 +44,7 @@ Add an entry to `FLAGS` in `definitions.ts`:
 "transactions.bulk-actions": {
   key: "transactions.bulk-actions",
   description: "Multi-select and bulk-sign flows on the transactions tab.",
+  valueType: "boolean",
   defaultValue: false,
   owner: "core",
 },
@@ -53,6 +54,12 @@ The `key` field must match the object key exactly. `evaluate.ts` builds the
 env-var name from `key` (`NEXT_PUBLIC_FEATURE_FLAG_<KEY>`, uppercased with
 non-alphanumerics replaced by `_`), so a mismatch between the object key and
 `key` means the flag resolves under one name and is overridden under another.
+
+`valueType` declares the type of the flag's value (`"boolean"`, `"string"`, or
+`"number"`), and `defaultValue` must match it. `evaluate.ts` returns a value of
+that declared type. Remote payloads arrive as JSON, so string values are
+coerced once in `remoteConfig.ts` (e.g. `"false"` → `false` for a boolean flag)
+rather than at each call site.
 
 ### The default is the whole design
 

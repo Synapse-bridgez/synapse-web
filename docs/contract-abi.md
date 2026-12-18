@@ -30,10 +30,24 @@ On-chain reads all go through
 | `initialized` | `boolean` | no | `false` until the one-time bootstrap has run. |
 | `version` | `string` | no | Contract version string reported by the contract. |
 
+## Argument payloads
+
+Arguments passed to contract calls are built by `lib/soroban/args.ts`. Each
+entry is a typed object rather than a flat `{ name, value }` pair: the `type`
+field tells the encoder which Soroban `ScVal` variant to produce, so a payload
+missing `type` is rejected by the contract call.
+
+| Field | Type | Optional | Notes |
+| --- | --- | --- | --- |
+| `name` | `string` | no | Argument name as declared in the contract spec. |
+| `type` | `string` | no | Soroban type tag (for example `address`, `u32`, `i128`, `bool`, `string`, `bytes`). Selects the `ScVal` encoder. |
+| `value` | `string \| number \| boolean` | no | Value to encode; its representation depends on `type`. |
+
 ## Example
 
 ```ts
 import type { ContractInfo } from "@/lib/soroban/types";
+import { buildArgs } from "@/lib/soroban/args";
 
 const info: ContractInfo = {
   address: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
@@ -43,6 +57,11 @@ const info: ContractInfo = {
   initialized: true,
   version: "1.0.0",
 };
+
+const args = buildArgs([
+  { name: "admin", type: "address", value: info.admin },
+  { name: "paused", type: "bool", value: info.paused },
+]);
 ```
 
 ## Try them

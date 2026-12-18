@@ -1,4 +1,12 @@
-import type { Transaction, ContractInfo } from "./types";
+import type { Transaction, ContractInfo, TransactionStatus } from "./types";
+
+const MOCK_STATUSES: readonly TransactionStatus[] = [
+  "PENDING",
+  "PROCESSING",
+  "COMPLETED",
+  "FAILED",
+];
+void MOCK_STATUSES;
 
 export const MOCK_CONTRACT_INFO: ContractInfo = {
   version: "0.1.0 (mock)",

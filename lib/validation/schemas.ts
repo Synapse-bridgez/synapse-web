@@ -64,6 +64,7 @@ export const stellarAddressSchema = z
   .string()
   .trim()
   .min(1, "Address is required")
+  .max(56, "Invalid Stellar address (checksum failed)")
   .refine(isValidStellarAddress, "Invalid Stellar address (checksum failed)");
 
 /** Inferred type for a required Stellar address. */
@@ -73,6 +74,7 @@ export type StellarAddress = z.infer<typeof stellarAddressSchema>;
 export const optionalStellarAddressSchema = z
   .string()
   .trim()
+  .max(56, "Invalid Stellar address (checksum failed)")
   .refine((v) => v === "" || isValidStellarAddress(v), "Invalid Stellar address (checksum failed)");
 
 /** Inferred type for an optional Stellar address. */

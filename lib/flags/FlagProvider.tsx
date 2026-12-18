@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { envVarFor, resolveAll } from "./evaluate";
 import { FLAGS, FLAG_KEYS, type FlagKey } from "./definitions";
 import { loadFlags } from "./remoteConfig";
-import type { FlagOverride, ResolvedFlag } from "./types";
+import type { FlagOverride, FlagValue, ResolvedFlag } from "./types";
 
 /**
  * React bindings for the flag system.
@@ -56,7 +56,7 @@ function getSubjectId(): string {
 }
 
 export interface FlagContextValue {
-  readonly flags: Record<string, ResolvedFlag>;
+  readonly flags: Record<string, ResolvedFlag<FlagValue>>;
   readonly isEnabled: (key: FlagKey) => boolean;
   readonly status: "loading" | "ready";
   readonly source: "remote" | "cache" | "empty";
@@ -157,7 +157,13 @@ export function FlagProvider({ children, url, fetchImpl, timeoutMs }: FlagProvid
   const value = useMemo<FlagContextValue>(
     () => ({
       flags,
-      isEnabled: (key) => flags[key]?.value ?? FLAGS[key]?.defaultValue ?? false,
+      isEnabled: (key) => {
+        const resolved = flags[key]?.value;
+        if (typeof resolved === "boolean") return resolved;
+        if (typeof resolved === "string") return resolved === "true";
+        if (typeof resolved === "number") return resolved !== 0;
+        return FLAGS[key]?.defaultValue === true;
+      },
       status,
       source: meta.source,
       stale: meta.stale,
@@ -182,7 +188,7 @@ export function useFlag(key: FlagKey): boolean {
   // The `?? false` is unreachable through the type system but cheap insurance:
   // a renamed or mistyped flag key should switch a feature off, not throw
   // during render and take the page down.
-  if (!context) return FLAGS[key]?.defaultValue ?? false;
+  if (!context) return FLAGS[key]?.defaultValue === true;
   return context.isEnabled(key);
 }
 
@@ -192,7 +198,7 @@ export function useFlags(): FlagContextValue {
   const fallback = useMemo<FlagContextValue>(
     () => ({
       flags: resolveAll(FLAGS, {}, { subjectId: "ssr", env: readEnv() }),
-      isEnabled: (key) => FLAGS[key]?.defaultValue ?? false,
+      isEnabled: (key) => FLAGS[key]?.defaultValue === true,
       status: "ready",
       source: "empty",
       stale: false,

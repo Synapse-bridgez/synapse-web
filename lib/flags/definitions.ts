@@ -1,4 +1,4 @@
-import type { FlagRegistry } from "./types";
+import type { FlagDefinition, FlagRegistry } from "./types";
 
 /**
  * The flag registry — the build-time source of truth.
@@ -24,6 +24,7 @@ export const FLAGS = {
     key: "tab.admin",
     description:
       "Shows the admin tab: network health, RPC diagnostics and latency percentiles. Declared true because it already ships — the flag is a kill-switch, not a launch gate.",
+    valueType: "boolean",
     defaultValue: true,
     owner: "core",
   },
@@ -31,6 +32,7 @@ export const FLAGS = {
     key: "tab.docs",
     description:
       "Shows the docs tab: local developer setup and architecture notes. Declared true because it already ships — the flag is a kill-switch, not a launch gate.",
+    valueType: "boolean",
     defaultValue: true,
     owner: "core",
   },
@@ -38,12 +40,19 @@ export const FLAGS = {
     key: "transactions.bulk-actions",
     description:
       "Multi-select and bulk-sign flows on the transactions tab. Not yet implemented — declared false as the worked example of a capability that cannot appear before it is enabled.",
+    valueType: "boolean",
     defaultValue: false,
     owner: "core",
   },
 } as const satisfies FlagRegistry;
 
 export type FlagKey = keyof typeof FLAGS;
+
+/** The value type of a declared flag, derived from its definition. */
+export type FlagValue<K extends FlagKey> = (typeof FLAGS)[K]["defaultValue"];
+
+/** A single registry entry, typed against the shared definition shape. */
+export type DeclaredFlag<K extends FlagKey> = FlagDefinition<FlagValue<K>>;
 
 /** Registry as a plain record, for the generic resolver. */
 export const REGISTRY: FlagRegistry = FLAGS;

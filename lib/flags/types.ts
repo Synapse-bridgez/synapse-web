@@ -17,6 +17,12 @@
 export type FlagValue = boolean;
 
 /**
+ * The value type a flag definition declares. Definitions carry this type so
+ * the registry, evaluator, and consumers agree on what a flag resolves to.
+ */
+export type FlagValueType = FlagValue;
+
+/**
  * A remotely-supplied override for one flag.
  *
  * A remote payload is untrusted input — it is JSON fetched from a third party at
@@ -24,13 +30,13 @@ export type FlagValue = boolean;
  * field is independently optional. A malformed or partial override degrades to
  * the registry default rather than throwing.
  */
-export interface FlagOverride {
+export interface FlagOverride<T extends FlagValueType = FlagValueType> {
   /**
    * Explicit on/off. Highest precedence, and the kill-switch: sending
    * `{ "value": false }` turns the flag off for everyone regardless of any
    * rollout percentage.
    */
-  value?: FlagValue;
+  value?: T;
   /**
    * Percentage of subjects the flag applies to, 0–100. Narrows an already-on
    * flag: it is only consulted when the resolved value is `true`. A rollout of
@@ -40,7 +46,7 @@ export interface FlagOverride {
 }
 
 /** A flag as declared in the registry, i.e. the build-time truth. */
-export interface FlagDefinition {
+export interface FlagDefinition<T extends FlagValueType = FlagValueType> {
   /** Stable identifier. Also the env-var suffix, uppercased. */
   readonly key: string;
   /** Why the flag exists and what it gates. Shown in the docs table. */
@@ -54,7 +60,7 @@ export interface FlagDefinition {
    * something already shipped an instant kill-switch, and should be removed
    * once the feature is fully rolled out.
    */
-  readonly defaultValue: FlagValue;
+  readonly defaultValue: T;
   /**
    * Optional build-time rollout, in percent. `defaultValue: true` with
    * `rollout: { percentage: 25 }` means "on for a quarter of users by default",
@@ -74,15 +80,15 @@ export interface FlagDefinition {
 }
 
 /** The full registry, keyed by flag key. */
-export type FlagRegistry = Record<string, FlagDefinition>;
+export type FlagRegistry = Record<string, FlagDefinition<FlagValueType>>;
 
 /** Where a resolved flag value came from. Useful for the debug surface. */
 export type FlagSource = "remote" | "cache" | "env" | "default";
 
 /** The result of resolving one flag. */
-export interface ResolvedFlag {
+export interface ResolvedFlag<T extends FlagValueType = FlagValueType> {
   readonly key: string;
-  readonly value: FlagValue;
+  readonly value: T;
   readonly source: FlagSource;
   /** The percentage actually applied, or `null` for a plain on/off. */
   readonly percentage: number | null;
