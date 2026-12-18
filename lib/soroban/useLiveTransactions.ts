@@ -95,6 +95,47 @@ export function useLiveTransactions(): LiveTransactionsResult {
   }, []);
 
   useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const startPolling = () => {
+      if (intervalId !== null) return;
+      intervalId = setInterval(() => {
+        void fetchRef.current();
+      }, intervalMs);
+    };
+
+    const stopPolling = () => {
+      if (intervalId === null) return;
+      clearInterval(intervalId);
+      intervalId = null;
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void fetchRef.current();
+        startPolling();
+      }
+    };
+
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      startPolling();
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      stopPolling();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [intervalMs]);
+
+  useEffect(() => {
     if (!address || !contractId || paused || fetchError) return;
 
     const toFetch = baseline.filter(

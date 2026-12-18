@@ -108,12 +108,13 @@ changing dependencies: `docker compose up --build`.
 
 ```bash
 npm run lint
-npx tsc --noEmit
+npm run typecheck
 npm test
 npm run build
 ```
 
-These are exactly what `CI` runs, in the same order.
+These are exactly what `CI` runs, in the same order. `npm run typecheck` wraps
+`tsc --noEmit`, so you can also run `npx tsc --noEmit` directly.
 
 ## Not in scope
 
