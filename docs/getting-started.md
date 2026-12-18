@@ -25,15 +25,25 @@ can click around.
 
 ## Configuration
 
-Everything is optional. With no environment set, the dashboard renders
-`lib/mock-data.ts`; with a wallet connected and a contract ID set, live RPC
-reads and signed transactions take over.
+Copy `.env.example` to `.env.local` and fill in the values you need:
 
-| Variable                      | Purpose                                                               |
-| ----------------------------- | --------------------------------------------------------------------- |
-| `NEXT_PUBLIC_CONTRACT_ID`     | The deployed Soroban contract. Absent → mock data, read-only disabled |
-| `NEXT_PUBLIC_SOROBAN_RPC_URL` | RPC endpoint. Defaults to `https://soroban-testnet.stellar.org`       |
-| `NEXT_PUBLIC_SITE_URL`        | Canonical origin used for metadata. Falls back to `VERCEL_URL`        |
+```bash
+cp .env.example .env.local
+```
+
+`lib/config/env.ts` validates the environment at build and startup time. In
+development every variable is optional and falls back to a sensible default, so
+the dashboard renders `lib/mock-data.ts` with no environment set; with a wallet
+connected and a contract ID set, live RPC reads and signed transactions take
+over. In production the variables marked **required** below must be set — if
+one is missing, the build or server start fails immediately with a per-key
+error from `lib/config/env.ts` naming the missing variable and how to fix it.
+
+| Variable                      | Required in production | Purpose                                                               |
+| ----------------------------- | ---------------------- | --------------------------------------------------------------------- |
+| `NEXT_PUBLIC_CONTRACT_ID`     | No                     | The deployed Soroban contract. Absent → mock data, read-only disabled |
+| `NEXT_PUBLIC_SOROBAN_RPC_URL` | No                     | RPC endpoint. Defaults to `https://soroban-testnet.stellar.org`       |
+| `NEXT_PUBLIC_SITE_URL`        | No                     | Canonical origin used for metadata. Falls back to `VERCEL_URL`        |
 
 All three are `NEXT_PUBLIC_*`, so they are inlined into the client bundle at
 build time. Never put a secret in one.
