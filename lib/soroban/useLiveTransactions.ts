@@ -10,6 +10,7 @@ import {
 } from "./transactionMerge";
 import { useWallet } from "@/lib/wallet/WalletProvider";
 import { toast } from "@/lib/toast/toastQueue";
+import { getCachedTransactions } from "@/lib/storage/txCache";
 import type { Transaction } from "@/lib/types";
 
 const RPC_URL = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -67,7 +68,16 @@ export function useLiveTransactions(): LiveTransactionsResult {
     fetchedIds.current.clear();
   }, []);
 
-  const baseline = useMemo(() => mergeTransactionEvents(events), [events]);
+  const baseline = useMemo(() => {
+    const merged = mergeTransactionEvents(events);
+    // Only treat cached entries as durable when persistence succeeded.
+    // Entries flagged as unsaved are dropped so they are never surfaced as
+    // confirmed data read back from storage.
+    const cached = getCachedTransactions().filter((entry) => !entry.unsaved);
+    if (cached.length === 0) return merged;
+    const cachedById = new Map(cached.map((entry) => [entry.id, entry]));
+    return merged.map((tx) => cachedById.get(tx.id) ?? tx);
+  }, [events]);
 
   const fetchTransactions = useCallback(async () => {
     try {

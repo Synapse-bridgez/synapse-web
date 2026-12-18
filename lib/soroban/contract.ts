@@ -303,6 +303,11 @@ export async function simulateContractCall(
   try {
     account = await server.getAccount(sourceAddress);
   } catch (cause) {
+    // Preserve enriched errors (e.g. rate-limiter rejections carrying limit,
+    // count and retry-after context) so callers can inspect them unchanged.
+    if (cause instanceof Error && "retryAfter" in cause) {
+      throw cause;
+    }
     throw new Error(
       `RPC account lookup failed for ${sourceAddress} at ${rpcUrl}: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause }
@@ -323,6 +328,11 @@ export async function simulateContractCall(
   try {
     simulated = await server.simulateTransaction(tx);
   } catch (cause) {
+    // Preserve enriched errors (e.g. rate-limiter rejections carrying limit,
+    // count and retry-after context) so callers can inspect them unchanged.
+    if (cause instanceof Error && "retryAfter" in cause) {
+      throw cause;
+    }
     throw new Error(
       `RPC simulateTransaction failed for ${method} on ${contractId} at ${rpcUrl}: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause }

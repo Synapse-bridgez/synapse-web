@@ -82,8 +82,16 @@ export default function HealthWidget({
 }: HealthWidgetProps) {
   const status = useSorobanStatus();
 
-  const { state, rpcReachable, latencyMs, lastEventAt } = useMemo(() => {
-    const reachable = status.status === "connected";
+  const { state, rpcReachable, latencyMs, lastEventAt, errorMessage } = useMemo(() => {
+    const error =
+      typeof status.error === "string" && status.error.length > 0
+        ? status.error
+        : status.health.error instanceof Error
+          ? status.health.error.message
+          : typeof status.health.error === "string" && status.health.error.length > 0
+            ? status.health.error
+            : null;
+    const reachable = status.status === "connected" && !error;
     const latency = status.health.latencyMs ?? null;
     const lastEvent = status.health.lastEventTimestamp;
 
@@ -100,7 +108,13 @@ export default function HealthWidget({
       next = "healthy";
     }
 
-    return { state: next, rpcReachable: reachable, latencyMs: latency, lastEventAt: lastEvent };
+    return {
+      state: next,
+      rpcReachable: reachable,
+      latencyMs: latency,
+      lastEventAt: lastEvent,
+      errorMessage: error,
+    };
   }, [status, staleAfterMs, slowLatencyMs]);
 
   const styles = STATE_STYLES[state];
@@ -137,6 +151,14 @@ export default function HealthWidget({
           <dt className="text-xs text-muted-foreground">Last processed event</dt>
           <dd className="font-medium text-foreground">{formatSince(lastEventAt)}</dd>
         </div>
+        {errorMessage ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-muted-foreground">Error</dt>
+            <dd className={`font-medium break-words ${styles.text}`} role="alert">
+              {errorMessage}
+            </dd>
+          </div>
+        ) : null}
       </dl>
     </section>
   );

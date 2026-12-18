@@ -84,6 +84,11 @@ export class TxCache {
   /** In-memory fallback used when IndexedDB is unavailable. */
   private memory = new Map<string, Transaction>();
   /**
+   * Ids whose most recent persistence attempt failed. These entries are only
+   * held in memory and must not be treated as durable by readers.
+   */
+  private unsaved = new Set<string>();
+  /**
    * Monotonic recency clock. Higher values mean more recently used. Kept in
    * memory (not persisted) so the persisted shape stays unchanged; entries
    * without a recorded recency fall back to their `timestamp` for ordering.
@@ -99,6 +104,16 @@ export class TxCache {
   /** True when the persistent IndexedDB backend is usable. */
   get isPersistent(): boolean {
     return isIndexedDBAvailable();
+  }
+
+  /** True when the entry's last write failed and it is memory-only. */
+  isUnsaved(id: string): boolean {
+    return this.unsaved.has(id);
+  }
+
+  /** Ids of all entries currently flagged as unsaved. */
+  getUnsavedIds(): string[] {
+    return Array.from(this.unsaved);
   }
 
   private touch(id: string): void {
@@ -148,7 +163,10 @@ export class TxCache {
 
     const db = await this.openDb();
     if (!db) {
-      for (const tx of normalized) this.memory.set(tx.id, tx);
+      for (const tx of normalized) {
+        this.memory.set(tx.id, tx);
+        this.unsaved.add(tx.id);
+      }
       this.evictMemory();
       return;
     }
@@ -161,10 +179,15 @@ export class TxCache {
     } catch (err) {
       // Fall back to memory if the write fails for any reason (e.g. quota).
       console.warn("txCache: write failed, using in-memory fallback", err);
-      for (const record of normalized) this.memory.set(record.id, record);
+      for (const record of normalized) {
+        this.memory.set(record.id, record);
+        this.unsaved.add(record.id);
+      }
       this.evictMemory();
       return;
     }
+
+    for (const record of normalized) this.unsaved.delete(record.id);
 
     // Eviction is best-effort: a failure here must not discard a successful write.
     try {
@@ -201,6 +224,7 @@ export class TxCache {
   async clear(): Promise<void> {
     this.memory.clear();
     this.lastAccess.clear();
+    this.unsaved.clear();
     const db = await this.openDb();
     if (!db) return;
     try {
@@ -222,6 +246,7 @@ export class TxCache {
       const [id] = ordered[i]!;
       this.memory.delete(id);
       this.lastAccess.delete(id);
+      this.unsaved.delete(id);
     }
   }
 
@@ -246,6 +271,7 @@ export class TxCache {
     for (const id of toEvict) {
       store.delete(id);
       this.lastAccess.delete(id);
+      this.unsaved.delete(id);
     }
     await transactionDone(tx);
   }
