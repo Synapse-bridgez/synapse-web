@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useId, useRef } from "react";
 import type { Transaction } from "@/lib/types";
+import { useFocusTrap } from "@/components/ui/useFocusTrap";
 
 /**
  * Safe URL rendering helper.
@@ -99,13 +100,74 @@ function Field({ label, value }: { label: string; value?: React.ReactNode }) {
 }
 
 export function TxDetailModal({ open = true, onClose, tx: rawTx }: TxDetailModalProps) {
+  const headingId = useId();
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useFocusTrap(modalRef, open);
+
+  // Remember the element that opened the modal so focus can be restored on close.
+  useEffect(() => {
+    if (!open) return;
+    if (typeof document !== "undefined") {
+      openerRef.current = document.activeElement as HTMLElement | null;
+    }
+    return () => {
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener && typeof opener.focus === "function" && document.contains(opener)) {
+        opener.focus();
+      }
+    };
+  }, [open]);
+
+  // Hide background content from assistive technology while the modal is open.
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const modalEl = modalRef.current;
+    const hidden: HTMLElement[] = [];
+
+    const hideSiblings = (node: HTMLElement) => {
+      let current: HTMLElement | null = node;
+      while (current && current !== document.body) {
+        const parent: HTMLElement | null = current.parentElement;
+        if (!parent) break;
+        for (const sibling of Array.from(parent.children)) {
+          if (sibling === current || !(sibling instanceof HTMLElement)) continue;
+          if (sibling.getAttribute("aria-hidden") === "true") continue;
+          sibling.setAttribute("aria-hidden", "true");
+          sibling.setAttribute("inert", "");
+          hidden.push(sibling);
+        }
+        current = parent;
+      }
+    };
+
+    if (modalEl) {
+      hideSiblings(modalEl);
+    }
+
+    return () => {
+      for (const el of hidden) {
+        el.removeAttribute("aria-hidden");
+        el.removeAttribute("inert");
+      }
+    };
+  }, [open]);
+
   if (!open) return null;
   const tx = toView(rawTx);
 
   return (
-    <div className="tx-detail-modal" role="dialog" aria-modal="true">
+    <div
+      ref={modalRef}
+      className="tx-detail-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={headingId}
+    >
       <div className="tx-detail-modal-header">
-        <h2>Transaction details</h2>
+        <h2 id={headingId}>Transaction details</h2>
         <button type="button" onClick={onClose} aria-label="Close">
           ×
         </button>
