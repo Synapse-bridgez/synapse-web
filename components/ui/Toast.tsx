@@ -1,8 +1,7 @@
 "use client";
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { AMBER, BG2, DIM, MONO } from "@/lib/constants";
 import { toastQueue, type ToastItem, type ToastType } from "@/lib/toast/toastQueue";
-import { announce } from "@/lib/a11y/announce";
 
 export interface Toast {
   id: string;
@@ -37,21 +36,29 @@ export function useToast() {
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [politeMessage, setPoliteMessage] = useState("");
+  const [assertiveMessage, setAssertiveMessage] = useState("");
+  const announcedIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return toastQueue.subscribe(setToasts);
   }, []);
 
-  // Announce each newly enqueued toast via the live region. Visible toasts are
-  // not live regions themselves, so each message is read exactly once.
+  // Announce each newly enqueued toast through the persistent live regions
+  // below. Visible toasts are not live regions themselves, so each message is
+  // read exactly once; announced IDs are tracked to avoid re-announcing on
+  // re-renders.
   useEffect(() => {
-    let known = new Set<string>();
     return toastQueue.subscribe((items) => {
       for (const item of items) {
-        if (known.has(item.id)) continue;
-        announce(item.message, item.type === "error" ? "assertive" : "polite");
+        if (announcedIds.current.has(item.id)) continue;
+        announcedIds.current.add(item.id);
+        if (item.type === "error") {
+          setAssertiveMessage(item.message);
+        } else {
+          setPoliteMessage(item.message);
+        }
       }
-      known = new Set(items.map((item) => item.id));
     });
   }, []);
 
@@ -73,6 +80,44 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
+      {/* Persistent live regions: mounted before any toast content is inserted
+          so screen readers reliably pick up announcements. */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0, 0, 0, 0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      >
+        {politeMessage}
+      </div>
+      <div
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0, 0, 0, 0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      >
+        {assertiveMessage}
+      </div>
       {/* Toast container */}
       <div
         className="toast-container"
