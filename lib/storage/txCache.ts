@@ -18,6 +18,42 @@ const DB_NAME = "handsoff-tx-cache";
 const DB_VERSION = 1;
 const STORE_NAME = "transactions";
 const INDEX_TIMESTAMP = "by_timestamp";
+const CACHE_KEY = "handsoff-tx-cache";
+
+/**
+ * Module-level in-memory cache in front of storage. Populated on the first
+ * read and kept in sync on writes so the stored blob is parsed once per
+ * session instead of on every lookup. Cleared when another tab writes to the
+ * cache key (via the `storage` event).
+ */
+const memoryCache = new Map<string, Transaction>();
+let memoryCacheLoaded = false;
+let memoryCacheKey: string | null = null;
+
+function getCacheKey(): string | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(CACHE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function invalidateMemoryCache(): void {
+  memoryCache.clear();
+  memoryCacheLoaded = false;
+  memoryCacheKey = null;
+}
+
+function registerStorageListener(): void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === CACHE_KEY) {
+      invalidateMemoryCache();
+    }
+  });
+}
+
+registerStorageListener();
 
 /**
  * Default retention cap; bounds storage growth. 5000 comfortably covers the
@@ -148,7 +184,11 @@ export class TxCache {
 
     const db = await this.openDb();
     if (!db) {
-      for (const tx of normalized) this.memory.set(tx.id, tx);
+      for (const tx of normalized) {
+        this.memory.set(tx.id, tx);
+        memoryCache.set(tx.id, tx);
+      }
+      memoryCacheLoaded = true;
       this.evictMemory();
       return;
     }
@@ -158,10 +198,17 @@ export class TxCache {
       const store = tx.objectStore(STORE_NAME);
       for (const record of normalized) store.put(record);
       await transactionDone(tx);
+      for (const record of normalized) memoryCache.set(record.id, record);
+      memoryCacheLoaded = true;
+      memoryCacheKey = getCacheKey();
     } catch (err) {
       // Fall back to memory if the write fails for any reason (e.g. quota).
       console.warn("txCache: write failed, using in-memory fallback", err);
-      for (const record of normalized) this.memory.set(record.id, record);
+      for (const record of normalized) {
+        this.memory.set(record.id, record);
+        memoryCache.set(record.id, record);
+      }
+      memoryCacheLoaded = true;
       this.evictMemory();
       return;
     }
@@ -176,6 +223,12 @@ export class TxCache {
 
   /** Returns all cached transactions, newest first. Reading refreshes recency. */
   async getAll(): Promise<Transaction[]> {
+    if (memoryCacheLoaded) {
+      const records = Array.from(memoryCache.values()).sort((a, b) => b.timestamp - a.timestamp);
+      for (const record of records) this.touch(record.id);
+      return records;
+    }
+
     const db = await this.openDb();
     if (!db) {
       const records = Array.from(this.memory.values()).sort((a, b) => b.timestamp - a.timestamp);
@@ -188,7 +241,13 @@ export class TxCache {
       const records = (await requestToPromise<Transaction[]>(store.getAll())).sort(
         (a, b) => b.timestamp - a.timestamp
       );
-      for (const record of records) this.touch(record.id);
+      memoryCache.clear();
+      for (const record of records) {
+        memoryCache.set(record.id, record);
+        this.touch(record.id);
+      }
+      memoryCacheLoaded = true;
+      memoryCacheKey = getCacheKey();
       return records;
     } catch {
       const records = Array.from(this.memory.values()).sort((a, b) => b.timestamp - a.timestamp);
@@ -201,6 +260,7 @@ export class TxCache {
   async clear(): Promise<void> {
     this.memory.clear();
     this.lastAccess.clear();
+    invalidateMemoryCache();
     const db = await this.openDb();
     if (!db) return;
     try {
@@ -221,6 +281,7 @@ export class TxCache {
     for (let i = 0; i < excess; i++) {
       const [id] = ordered[i]!;
       this.memory.delete(id);
+      memoryCache.delete(id);
       this.lastAccess.delete(id);
     }
   }
@@ -245,6 +306,7 @@ export class TxCache {
     const store = tx.objectStore(STORE_NAME);
     for (const id of toEvict) {
       store.delete(id);
+      memoryCache.delete(id);
       this.lastAccess.delete(id);
     }
     await transactionDone(tx);
