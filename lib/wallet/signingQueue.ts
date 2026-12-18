@@ -205,7 +205,6 @@ class SigningQueue {
               next,
               new SigningError("stale", next.error)
             );
-            this.emit();
             continue;
           }
 
@@ -222,15 +221,19 @@ class SigningQueue {
           const stale = /stale|expired|not found|invalid|tx_bad|timebound/i.test(message);
           next.status = stale ? "stale" : "failed";
           next.error = stale ? "Transaction is no longer valid and was skipped" : message;
+          next.errorCategory = classifySigningError(message);
           try {
             this.settle(next, new Error(next.error));
           } catch {
             // settle should not throw, but guard so the queue loop always continues
           }
+        } finally {
+          // Remove the processed entry so a rejected request never blocks the
+          // queue, and clear the active marker before starting the next item.
+          this.items = this.items.filter((i) => i.id !== next.id);
+          this.activeId = null;
           this.emit();
-          continue;
         }
-        this.emit();
       }
     } finally {
       this.activeId = null;

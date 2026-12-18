@@ -19,7 +19,10 @@ const I128_MAX = (BigInt(1) << BigInt(127)) - BigInt(1);
 const I128_MIN = -(BigInt(1) << BigInt(127));
 
 export function u32Arg(value: number) {
-  // Number.isInteger rejects NaN, Infinity and fractions; the range check rejects negatives.
+  // Reject NaN/±Infinity explicitly, then fractions, negatives and out-of-range values.
+  if (!Number.isFinite(value)) {
+    throw new Error(`u32 value must be a finite integer between 0 and ${U32_MAX}, got ${value}.`);
+  }
   if (!Number.isInteger(value) || value < 0 || value > U32_MAX) {
     throw new Error(`u32 value must be an integer between 0 and ${U32_MAX}, got ${value}.`);
   }
@@ -27,8 +30,17 @@ export function u32Arg(value: number) {
 }
 
 export function i128Arg(value: bigint | number | string) {
-  if (typeof value === "string" && value.trim() === "") {
-    throw new Error("i128 value must not be empty.");
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new Error(`i128 value must be a finite integer, got ${value}.`);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      throw new Error("i128 value must not be empty.");
+    }
+    if (/^[+-]?(nan|infinity)$/i.test(trimmed)) {
+      throw new Error(`i128 value must be a finite integer, got ${value}.`);
+    }
   }
   let n: bigint;
   try {
@@ -75,8 +87,17 @@ export function encodeArg(type: string, value: string): xdr.ScVal {
       return addressArg(value.trim());
     case "string":
       return stringArg(value);
-    case "u32":
-      return u32Arg(Number(value.trim() || NaN));
+    case "u32": {
+      const trimmed = value.trim();
+      if (trimmed === "") {
+        throw new Error("u32 value must not be empty.");
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isFinite(parsed)) {
+        throw new Error(`u32 value must be a finite integer, got ${JSON.stringify(value)}.`);
+      }
+      return u32Arg(parsed);
+    }
     case "i128":
       return i128Arg(value.trim());
     case "bool":

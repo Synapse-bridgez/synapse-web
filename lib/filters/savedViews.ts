@@ -84,15 +84,57 @@ export function migrateSavedViews(payload: unknown): SavedView[] {
   return views.map(sanitizeView).filter((view): view is SavedView => view !== undefined);
 }
 
+function removeInvalidStoredViews(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(SAVED_VIEWS_KEY);
+  } catch {}
+}
+
 function readSavedViewsFromStorage(): SavedView[] {
   if (typeof window === "undefined") return [];
+  let stored: string | null;
   try {
-    const stored = localStorage.getItem(SAVED_VIEWS_KEY);
-    if (!stored) return [];
-    return migrateSavedViews(JSON.parse(stored));
+    stored = localStorage.getItem(SAVED_VIEWS_KEY);
   } catch {
     return [];
   }
+  if (!stored) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    // Corrupted or hand-edited payload: drop it so it is not re-parsed on
+    // every load and the tab does not crash during render.
+    removeInvalidStoredViews();
+    return [];
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    removeInvalidStoredViews();
+    return [];
+  }
+
+  const raw = parsed as Record<string, unknown>;
+  if (!Array.isArray(raw.views)) {
+    removeInvalidStoredViews();
+    return [];
+  }
+
+  const views = migrateSavedViews(parsed);
+  if (views.length !== raw.views.length) {
+    // Some entries did not match the expected shape; persist the filtered
+    // list so the bad entries are not re-parsed on every load.
+    try {
+      const payload: PersistedSavedViews = {
+        version: SAVED_VIEWS_SCHEMA_VERSION,
+        views,
+      };
+      localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(payload));
+    } catch {}
+  }
+  return views;
 }
 
 /**
