@@ -16,11 +16,11 @@ import {
   type SorobanEventPoller,
 } from "./events";
 import {
-  getStoredContractId,
-  storeSelectedContractId,
-  clearSelectedContractId,
-  getStoredContracts,
-  storeContracts,
+  readSelectedContractFromStorage,
+  writeSelectedContractToStorage,
+  clearSelectedContractFromStorage,
+  readContractsFromStorage,
+  writeContractsToStorage,
   getDefaultContractId,
   type DeployedContract,
 } from "./contractSelection";
@@ -249,13 +249,13 @@ export function SorobanProvider({
 }: SorobanProviderProps) {
   const [activeContractId, setActiveContractId] = useState<string | undefined>(() => {
     if (propContractId !== undefined) return propContractId;
-    const stored = getStoredContractId();
+    const stored = readSelectedContractFromStorage();
     if (stored !== undefined) return stored;
     return defaultContractId ?? getDefaultContractId();
   });
 
   const [availableContracts, setAvailableContracts] = useState<DeployedContract[]>(() =>
-    getStoredContracts()
+    readContractsFromStorage()
   );
 
   const [events, setEvents] = useState<NormalizedSorobanEvent[]>([]);
@@ -287,9 +287,9 @@ export function SorobanProvider({
     const trimmed = id?.trim() || undefined;
     setActiveContractId(trimmed);
     if (trimmed) {
-      storeSelectedContractId(trimmed);
+      writeSelectedContractToStorage(trimmed);
     } else {
-      clearSelectedContractId();
+      clearSelectedContractFromStorage();
     }
   }, []);
 
@@ -302,7 +302,7 @@ export function SorobanProvider({
       } else {
         updated = [...prev, { ...contract, isCustom: true }];
       }
-      storeContracts(updated);
+      writeContractsToStorage(updated);
       return updated;
     });
   }, []);
@@ -311,7 +311,7 @@ export function SorobanProvider({
     (id: string) => {
       setAvailableContracts((prev) => {
         const updated = prev.filter((c) => c.id !== id);
-        storeContracts(updated);
+        writeContractsToStorage(updated);
         return updated;
       });
 

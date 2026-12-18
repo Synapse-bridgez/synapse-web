@@ -50,9 +50,10 @@ lib/
   utils.ts          shortId, elapsed, formatAmount
   config/           index.ts (public surface), env.ts (env parsing)
   wallet/           kit.ts, storage.ts, WalletProvider.tsx
-  soroban/          args.ts, contract.ts, events.ts, SorobanProvider.tsx,
-                    transactionMerge.ts, useLiveTransactions.ts,
-                    useLiveContractInfo.ts, useSorobanStatus.ts
+  soroban/          args.ts, contract.ts, contractSelection.ts, events.ts,
+                    SorobanProvider.tsx, transactionMerge.ts,
+                    useLiveTransactions.ts, useLiveContractInfo.ts,
+                    useSorobanStatus.ts
 docs/               Documentation-site source (Markdown)
 scripts/docs/       Documentation-site build (no framework, no new deps)
 e2e/                Playwright specs
@@ -94,6 +95,14 @@ the merged event list and the health record that the footer renders.
 `WalletProvider` owns `ensureWalletKitInitialized()` and the selected-wallet
 id in `localStorage`. Nothing else talks to `StellarWalletsKit` directly except
 `lib/soroban/contract.ts`, which needs the sign call.
+
+Contract selection lives in `lib/soroban/contractSelection.ts`. Its exports name
+the source they read or write: `readSelectedContractFromStorage()` and
+`writeSelectedContractToStorage()` for the persisted `localStorage` value,
+`readSelectedContractFromUrl()` and `writeSelectedContractToUrl()` for the
+`?contract=` query parameter, and `useSelectedContractState()` for the React
+state shared by `SorobanProvider`, `ContractSwitcher` and `ContractOption`.
+=======
 
 ## Data flow
 

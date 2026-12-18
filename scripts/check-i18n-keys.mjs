@@ -11,11 +11,31 @@
  * strings or arrays; anything else under an object is recursed into.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Read the supported locale list from `i18n/config.ts` without a TypeScript
+ * runtime: extract the `locales` array literal and pull out its string entries.
+ *
+ * @returns {string[]} declared locale codes, e.g. ["en", "es"]
+ */
+export function readDeclaredLocales() {
+  const configPath = join(REPO_ROOT, "i18n/config.ts");
+  const source = readFileSync(configPath, "utf8");
+  const match = source.match(/\blocales\s*(?::[^=]+)?=\s*\[([^\]]*)\]/);
+  if (!match) {
+    throw new Error(`Could not find a \`locales\` array in ${configPath}`);
+  }
+  const locales = [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
+  if (locales.length === 0) {
+    throw new Error(`No locales declared in ${configPath}`);
+  }
+  return locales;
+}
 
 /**
  * @param {unknown} node
@@ -46,27 +66,51 @@ export function diffKeys(enKeys, esKeys) {
 }
 
 function main() {
+  const locales = readDeclaredLocales();
+  const missingFiles = locales
+    .map((locale) => join(REPO_ROOT, "i18n/messages", `${locale}.json`))
+    .filter((filePath) => !existsSync(filePath));
+
+  if (missingFiles.length > 0) {
+    console.error(
+      [
+        `i18n key check FAILED — ${missingFiles.length} declared locale file(s) missing.`,
+        "Add the missing file(s) under i18n/messages/ so every declared locale exists:",
+        "",
+        ...missingFiles.map((filePath) => `- missing locale file: ${filePath}`),
+      ].join("\n")
+    );
+    process.exit(1);
+  }
+
   const load = (locale) =>
     flattenKeys(JSON.parse(readFileSync(join(REPO_ROOT, "i18n/messages", `${locale}.json`), "utf8")));
-  const { missing, extra } = diffKeys(load("en"), load("es"));
+  const baseKeys = load("en");
+  const failures = [];
 
-  if (missing.length === 0 && extra.length === 0) {
-    console.log("i18n keys OK — es.json has the same keys as en.json.");
+  for (const locale of locales) {
+    if (locale === "en") continue;
+    const { missing, extra } = diffKeys(baseKeys, load(locale));
+    if (missing.length === 0 && extra.length === 0) continue;
+    failures.push(
+      [
+        `i18n key check FAILED — ${locale}.json: ${missing.length} missing, ${extra.length} extra.`,
+        `Add or remove these keys in i18n/messages/${locale}.json so it matches en.json.`,
+        "",
+        ...missing.map((key) => `- missing in ${locale}.json: ${key}`),
+        ...extra.map((key) => `- extra in ${locale}.json (not in en.json): ${key}`),
+      ].join("\n")
+    );
+  }
+
+  if (failures.length === 0) {
+    console.log(
+      `i18n keys OK — ${locales.filter((l) => l !== "en").join(", ")} match en.json.`
+    );
     return;
   }
 
-  const lines = [
-    ...missing.map((key) => `- missing in es.json: ${key}`),
-    ...extra.map((key) => `- extra in es.json (not in en.json): ${key}`),
-  ];
-  console.error(
-    [
-      `i18n key check FAILED — ${missing.length} missing, ${extra.length} extra.`,
-      "Add or remove these keys in i18n/messages/es.json so it matches en.json.",
-      "",
-      ...lines,
-    ].join("\n")
-  );
+  console.error(failures.join("\n\n"));
   process.exit(1);
 }
 

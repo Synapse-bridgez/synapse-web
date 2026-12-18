@@ -42,15 +42,15 @@ describe("GET /api/health", () => {
     expect(body.rpc.latestLedger).toBe(99);
   });
 
-  it("still returns 200 when only the RPC is down", async () => {
-    // The critical case: the deployment is fine, the provider is not.
+  it("returns 503 naming the failing dependency when the RPC probe fails", async () => {
     const { status, body } = await callRoute(async () => UNREACHABLE);
 
-    expect(status).toBe(200);
+    expect(status).toBe(503);
     expect(body.status).toBe("degraded");
     expect(body.app.reachable).toBe(true);
     expect(body.rpc.reachable).toBe(false);
     expect(body.rpc.error).toBe("connection refused");
+    expect(body.dependency).toBe("rpc");
   });
 
   it("forbids caching so an outage cannot be masked by a cached 200", async () => {

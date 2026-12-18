@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { selectContract } from "../../lib/soroban/contractSelection";
+import { resolveSelectedContract } from "../../lib/soroban/contractSelection";
 
 export interface ContractOption {
   id: string;
@@ -20,7 +20,7 @@ export function ContractSwitcher({
   onSelect,
 }: ContractSwitcherProps) {
   const selection = useMemo(
-    () => selectContract(storedId, contracts),
+    () => resolveSelectedContract(storedId, contracts),
     [storedId, contracts],
   );
 

@@ -14,6 +14,15 @@ The workflows under `.github/workflows/` run lint, tests, and other checks on
 every push and pull request. A red workflow means the change is not ready to
 merge.
 
+### i18n key check
+
+`scripts/check-i18n-keys.mjs` (wired into CI via `package.json`) compares the
+translation keys across `i18n/messages/*.json`. It reads the list of supported
+locales from `i18n/config.ts` rather than globbing the directory, and fails
+with a non-zero exit code naming the missing file path if a declared locale has
+no corresponding file under `i18n/messages/`. If you add a locale to
+`i18n/config.ts`, make sure its message file is committed too.
+
 ## Pre-push hook
 
 The `.husky/pre-push` hook runs a subset of the CI checks before your push

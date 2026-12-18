@@ -4,6 +4,7 @@ import {
   ConfigError,
   NETWORKS,
   PRODUCTION_REQUIRED_KEYS,
+  assertRequiredEnv,
   getConfig,
   isDeployment,
   loadConfig,
@@ -353,5 +354,93 @@ describe("loadConfig — network / RPC cross-validation", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toMatch(/rpc-futurenet\.stellar\.org/);
+  });
+});
+
+describe("assertRequiredEnv — fail-fast startup check", () => {
+  it("throws naming the missing required key and the example file it came from", () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          NEXT_PUBLIC_NETWORK: "testnet",
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org",
+        },
+        { requiredKeys: ["NEXT_PUBLIC_CONTRACT_ID"], envFile: ".env.example" }
+      )
+    ).toThrow(/NEXT_PUBLIC_CONTRACT_ID/);
+
+    expect(() =>
+      assertRequiredEnv(
+        {
+          NEXT_PUBLIC_NETWORK: "testnet",
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org",
+        },
+        { requiredKeys: ["NEXT_PUBLIC_CONTRACT_ID"], envFile: ".env.example" }
+      )
+    ).toThrow(/\.env\.example/);
+  });
+
+  it("throws a ConfigError listing every missing required key", () => {
+    let caught: unknown;
+    try {
+      assertRequiredEnv(
+        {},
+        {
+          requiredKeys: ["NEXT_PUBLIC_SOROBAN_RPC_URL", "NEXT_PUBLIC_CONTRACT_ID"],
+          envFile: ".env.development.example",
+        }
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ConfigError);
+    const message = (caught as Error).message;
+    expect(message).toMatch(/NEXT_PUBLIC_SOROBAN_RPC_URL/);
+    expect(message).toMatch(/NEXT_PUBLIC_CONTRACT_ID/);
+    expect(message).toMatch(/\.env\.development\.example/);
+  });
+
+  it("throws when a required key still holds a placeholder value", () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          NEXT_PUBLIC_NETWORK: "testnet",
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org",
+          NEXT_PUBLIC_CONTRACT_ID: "your-contract-id-here",
+        },
+        { requiredKeys: ["NEXT_PUBLIC_CONTRACT_ID"], envFile: ".env.example" }
+      )
+    ).toThrow(/NEXT_PUBLIC_CONTRACT_ID/);
+  });
+
+  it("names the example file when a placeholder value is detected", () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          NEXT_PUBLIC_NETWORK: "testnet",
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org",
+          NEXT_PUBLIC_CONTRACT_ID: "your-contract-id-here",
+        },
+        { requiredKeys: ["NEXT_PUBLIC_CONTRACT_ID"], envFile: ".env.staging.example" }
+      )
+    ).toThrow(/\.env\.staging\.example/);
+  });
+
+  it("does not throw when only optional variables are unset", () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          NEXT_PUBLIC_NETWORK: "testnet",
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org",
+          NEXT_PUBLIC_CONTRACT_ID: VALID_CONTRACT,
+        },
+        { requiredKeys: ["NEXT_PUBLIC_SOROBAN_RPC_URL", "NEXT_PUBLIC_CONTRACT_ID"] }
+      )
+    ).not.toThrow();
+  });
+
+  it("does not throw when no required keys are configured", () => {
+    expect(() => assertRequiredEnv({}, { requiredKeys: [] })).not.toThrow();
   });
 });

@@ -25,9 +25,30 @@ can click around.
 
 ## Configuration
 
-Everything is optional. With no environment set, the dashboard renders
-`lib/mock-data.ts`; with a wallet connected and a contract ID set, live RPC
-reads and signed transactions take over.
+Start by copying the example file for your environment:
+
+```bash
+cp .env.example .env.local
+```
+
+Then fill in the required values. Required variables are validated at startup
+by `lib/config/env.ts` (called from `lib/config/index.ts`), so `npm run dev`
+fails immediately if a required variable is missing or still holds a
+placeholder value from the example file. The error names the offending key and
+the `.env*.example` file it came from, for example:
+
+```
+Missing or placeholder environment variable: NEXT_PUBLIC_CONTRACT_ID
+(see .env.example)
+```
+
+Copy the example file, replace the placeholder with a real value, and restart
+`npm run dev`. Optional variables may be left unset — `next build` in CI does
+not require them.
+
+With no environment set, the dashboard renders `lib/mock-data.ts`; with a
+wallet connected and a contract ID set, live RPC reads and signed transactions
+take over.
 
 | Variable                      | Purpose                                                               |
 | ----------------------------- | --------------------------------------------------------------------- |

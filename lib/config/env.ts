@@ -169,6 +169,84 @@ export function isDeployment(env: Env): boolean {
   return Boolean(env.NEXT_PUBLIC_SITE_URL ?? env.VERCEL_URL);
 }
 
+/**
+ * Keys that must be set for the app to boot at all, regardless of environment.
+ *
+ * Deliberately narrow: only keys whose absence makes the app fail later inside
+ * a Soroban call (or silently point at the wrong chain) belong here. Optional
+ * keys -- `NEXT_PUBLIC_CONTRACT_ID`, `NEXT_PUBLIC_SITE_URL`, ... -- are *not*
+ * required, so a plain `next build` in CI with no environment still succeeds.
+ */
+export const REQUIRED_ENV_KEYS = ["NEXT_PUBLIC_NETWORK"] as const satisfies readonly MissingKey[];
+
+/**
+ * Which `.env*.example` file documents each key, so the startup error can tell
+ * a fresh clone exactly where to look.
+ */
+const ENV_EXAMPLE_FILES: Record<string, string> = {
+  NEXT_PUBLIC_NETWORK: ".env.example",
+  NEXT_PUBLIC_SOROBAN_RPC_URL: ".env.example",
+  NEXT_PUBLIC_CONTRACT_ID: ".env.example",
+  NEXT_PUBLIC_SITE_URL: ".env.example",
+  NEXT_PUBLIC_CANONICAL_ORIGINS: ".env.example",
+  VERCEL_URL: ".env.example",
+};
+
+/**
+ * Values copied verbatim from an `.env*.example` file. These are present but
+ * carry no real configuration, so they are treated as missing.
+ */
+const PLACEHOLDER_PATTERNS: RegExp[] = [
+  /^C\.{3,}/i, // C...replace-me...
+  /replace[-_ ]?me/i,
+  /your[-_ ]?/i,
+  /^<.*>$/, // <your-value>
+  /^changeme$/i,
+  /^todo$/i,
+  /^xxx+$/i,
+];
+
+function isPlaceholder(value: string): boolean {
+  const trimmed = value.trim();
+  return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+/**
+ * Fail fast at startup when a required env var is missing or still holds a
+ * placeholder copied from an `.env*.example` file.
+ *
+ * Throws a single readable error naming every offending key and the example
+ * file it is documented in. Only required keys are checked, so optional vars
+ * being unset (as in CI) is not an error.
+ */
+export function assertRequiredEnv(raw: RawEnv = process.env as RawEnv): void {
+  const source = (raw ?? {}) as Record<string, unknown>;
+  const problems: string[] = [];
+
+  for (const key of REQUIRED_ENV_KEYS) {
+    const value = source[key];
+    const exampleFile = ENV_EXAMPLE_FILES[key] ?? ".env.example";
+
+    if (!isSet(value)) {
+      problems.push(`  - ${key} is missing (see ${exampleFile})`);
+      continue;
+    }
+
+    if (isPlaceholder(value as string)) {
+      problems.push(
+        `  - ${key} still holds a placeholder value (see ${exampleFile}); set a real value`
+      );
+    }
+  }
+
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid environment configuration:\n${problems.join("\n")}\n` +
+        "Copy the relevant .env*.example file to .env.local and fill in the values."
+    );
+  }
+}
+
 function formatIssue(path: string, message: string): string {
   return path ? `${path}: ${message}` : message;
 }
