@@ -8,6 +8,10 @@ import type { Transaction } from "@/lib/types";
 
 const PAGE_SIZE = 15;
 
+function compareTxs(a: Transaction, b: Transaction): number {
+  return b.timestamp - a.timestamp;
+}
+
 interface TxTableProps {
   txs: Transaction[];
   onSelect: (tx: Transaction) => void;
@@ -196,11 +200,13 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
     setPage(1);
   }
 
-  const totalPages = Math.max(1, Math.ceil(txs.length / PAGE_SIZE));
+  const sortedTxs = useMemo(() => [...txs].sort(compareTxs), [txs]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedTxs.length / PAGE_SIZE));
   const start = (page - 1) * PAGE_SIZE;
   const pageTxs = useMemo(
-    () => txs.slice(start, start + PAGE_SIZE),
-    [txs, start],
+    () => sortedTxs.slice(start, start + PAGE_SIZE),
+    [sortedTxs, start],
   );
 
   return (
@@ -211,7 +217,7 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
         {pageTxs.map((tx) => (
           <TxCard key={tx.id} tx={tx} onSelect={onSelect} />
         ))}
-        {txs.length === 0 && (
+        {sortedTxs.length === 0 && (
           <div
             style={{
               padding: 24,
@@ -255,7 +261,7 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
             ))}
           </tbody>
         </table>
-        {txs.length === 0 && (
+        {sortedTxs.length === 0 && (
           <div
             style={{
               padding: 24,
