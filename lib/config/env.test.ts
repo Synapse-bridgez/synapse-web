@@ -131,6 +131,7 @@ describe("loadConfig — empty and whitespace-only values", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toMatch(/NEXT_PUBLIC_SOROBAN_RPC_URL/);
+    expect(result.errors.join("\n")).toMatch(/missing|required/i);
   });
 
   it("treats an empty required contract id as missing", () => {
@@ -138,6 +139,7 @@ describe("loadConfig — empty and whitespace-only values", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toMatch(/NEXT_PUBLIC_CONTRACT_ID/);
+    expect(result.errors.join("\n")).toMatch(/missing|required/i);
   });
 
   it("treats a whitespace-only required contract id as missing", () => {
@@ -145,6 +147,25 @@ describe("loadConfig — empty and whitespace-only values", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toMatch(/NEXT_PUBLIC_CONTRACT_ID/);
+    expect(result.errors.join("\n")).toMatch(/missing|required/i);
+  });
+
+  it("rejects every production-required key when set to an empty string", () => {
+    for (const key of PRODUCTION_REQUIRED_KEYS) {
+      const result = loadConfig({ [key]: "" }, true);
+
+      expect(result.ok).toBe(false);
+      expect(result.errors.join("\n")).toMatch(new RegExp(key));
+    }
+  });
+
+  it("rejects every production-required key when set to whitespace only", () => {
+    for (const key of PRODUCTION_REQUIRED_KEYS) {
+      const result = loadConfig({ [key]: "   " }, true);
+
+      expect(result.ok).toBe(false);
+      expect(result.errors.join("\n")).toMatch(new RegExp(key));
+    }
   });
 
   it("falls back to the default network when set to an empty string", () => {

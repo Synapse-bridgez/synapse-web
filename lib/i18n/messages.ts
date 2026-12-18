@@ -6,8 +6,15 @@ export type Messages = typeof en;
 
 const CATALOGS: Record<Locale, Messages> = { en, es };
 
+const messageCache = new Map<Locale, Messages>();
+
 export function getMessages(locale: Locale): Messages {
-  return CATALOGS[locale] ?? CATALOGS[DEFAULT_LOCALE];
+  const cached = messageCache.get(locale);
+  if (cached) return cached;
+
+  const resolved = CATALOGS[locale] ?? CATALOGS[DEFAULT_LOCALE];
+  messageCache.set(locale, resolved);
+  return resolved;
 }
 
 type Params = Record<string, string | number>;
