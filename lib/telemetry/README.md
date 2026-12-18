@@ -125,15 +125,50 @@ by arrival order. `route` is `"(unattributed)"` rather than an empty string when
 the provider could not scope a sample, because an unhandled rejection must still
 produce a readable title.
 
-## Setting the rules up in Sentry
+## Registering a new metric or alert rule
+
+Telemetry emission and alert evaluation are two separate registration paths, and
+both must be updated for a new signal to actually fire.
+
+### 1. Emit the metric through the telemetry facade
+
+All emission goes through [`lib/telemetry/index.ts`](./index.ts) — do not import
+the Sentry SDK directly from feature code. The facade exposes:
+
+- `reportError(error, context)` — captures an error with scrubbed context.
+- `scrubContext(context)` — strips PII from the context attached to an event.
+- `setTelemetryProvider(provider)` — swaps the underlying provider (used by
+  tests and by the no-op fallback when no DSN is configured).
+
+Add the emission call for the new metric in the module that produces it, routed
+through the facade so it inherits scrubbing and the provider abstraction.
+
+### 2. Register the metric in the thresholds registry
+
+In [`lib/telemetry/alertRules.ts`](./alertRules.ts):
+
+1. **Extend the `WebVitalsMetric` union** with the new metric name so the
+   evaluator and payload builders accept it.
+2. **Add the thresholds entry** to the registry for that metric — the absolute
+   budget, the relative regression ratio, and the window/volume floor. The
+   evaluator reads these directly; a metric with no registry entry is never
+   evaluated.
+3. **Add the rule name(s) to `ALERT_RULE_NAMES`.** A test asserts the registry
+   and this list agree, so drift in either direction fails CI.
+
+### 3. Mirror the rule in `.sentry-alerts.yml`
+
+Add the matching entry to `rules[]` in
+[`.sentry-alerts.yml`](../../.sentry-alerts.yml) at the repo root, carrying the
+same window, volume floor, and conditions as the registry entry. The file is the
+field-by-field mapping to the Sentry builder UI.
+
+### 4. Create the rule in Sentry
 
 Not automatable from this repo — Sentry has no supported import path for alert
-rules. Steps:
+rules. In Sentry → org → _Alerts_ → _Create Alert Rule_ → _Metric Alert_:
 
-1. **Create the project-scoped rules.** Sentry → org → _Alerts_ → _Create Alert
-   Rule_ → _Metric Alert_. Create one rule per entry in `rules[]` in
-   `.sentry-alerts.yml`; the file carries the field-by-field mapping to the
-   builder UI.
+1. **Create one rule per entry** in `rules[]` in `.sentry-alerts.yml`.
 2. **Set the window** from `windowMinutes`.
 3. **Set the volume floor.** In the builder this is the "Insufficient Data"
    behaviour — set it to resolve as _inconclusive_ rather than fire. This is what
