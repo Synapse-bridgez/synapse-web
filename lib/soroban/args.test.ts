@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { scValToNative, Address, nativeToScVal } from "@stellar/stellar-sdk";
-import { addressArg, stringArg, structArg } from "./args";
+import { addressArg, stringArg, structArg, encodeArg, u32Arg, i128Arg } from "./args";
 import { ABI_ENDPOINTS } from "../constants";
 import { decodeCallArgs, decodeArgValue } from "./args";
 
@@ -42,6 +42,42 @@ describe("structArg", () => {
     };
     const scVal = structArg(payload);
     expect(scValToNative(scVal)).toEqual(payload);
+  });
+});
+
+describe("numeric argument validation", () => {
+  it("rejects NaN for u32", () => {
+    expect(() => u32Arg("NaN")).toThrow(/finite/i);
+    expect(() => encodeArg("u32", "NaN")).toThrow(/finite/i);
+  });
+
+  it("rejects Infinity and -Infinity for u32", () => {
+    expect(() => u32Arg("Infinity")).toThrow(/finite/i);
+    expect(() => u32Arg("-Infinity")).toThrow(/finite/i);
+    expect(() => encodeArg("u32", "Infinity")).toThrow(/finite/i);
+    expect(() => encodeArg("u32", "-Infinity")).toThrow(/finite/i);
+  });
+
+  it("rejects negative values for unsigned u32", () => {
+    expect(() => u32Arg("-1")).toThrow(/negative|unsigned/i);
+    expect(() => encodeArg("u32", "-1")).toThrow(/negative|unsigned/i);
+  });
+
+  it("rejects NaN and Infinity for i128", () => {
+    expect(() => i128Arg("NaN")).toThrow(/finite/i);
+    expect(() => i128Arg("Infinity")).toThrow(/finite/i);
+    expect(() => i128Arg("-Infinity")).toThrow(/finite/i);
+  });
+
+  it("keeps valid u32 encoding unchanged", () => {
+    expect(scValToNative(u32Arg("42"))).toBe(42);
+    expect(scValToNative(encodeArg("u32", "42"))).toBe(42);
+  });
+
+  it("keeps valid i128 encoding unchanged, including negatives", () => {
+    expect(scValToNative(i128Arg("42"))).toBe(42n);
+    expect(scValToNative(i128Arg("-42"))).toBe(-42n);
+    expect(scValToNative(encodeArg("i128", "-42"))).toBe(-42n);
   });
 });
 

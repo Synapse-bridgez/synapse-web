@@ -53,6 +53,50 @@ describe('signingQueue error context', () => {
     expect(result.error.cause).toBe(original);
   });
 
+  it('drains the queue and preserves ordering after a rejected request', async () => {
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const first = enqueueSignature(async () => {
+      order.push('first:start');
+      await firstGate;
+      order.push('first:reject');
+      throw Object.assign(new Error('User rejected the request'), {
+        code: 4001,
+      });
+    });
+
+    const second = enqueueSignature(async () => {
+      order.push('second:start');
+      return 'second-result';
+    });
+
+    releaseFirst();
+
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(firstResult.ok).toBe(false);
+    if (firstResult.ok) return;
+    expect(firstResult.error.message).toContain('rejected');
+    expect(secondResult.ok).toBe(true);
+    if (!secondResult.ok) return;
+    expect(secondResult.value).toBe('second-result');
+    expect(order).toEqual([
+      'first:start',
+      'first:reject',
+      'second:start',
+    ]);
+
+    // The queue must be empty: a subsequent request starts immediately.
+    const third = await enqueueSignature(async () => 'third-result');
+    expect(third.ok).toBe(true);
+    if (!third.ok) return;
+    expect(third.value).toBe('third-result');
+  });
+
   it('produces distinct messages across categories', () => {
     const rejected = classifySigningError(
       Object.assign(new Error('User rejected the request'), { code: 4001 }),

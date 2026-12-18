@@ -165,6 +165,40 @@ describe("getSavedViews", () => {
     expect(getSavedViews()).toEqual([]);
   });
 
+  it("does not throw on truncated JSON and clears the bad entry from storage", () => {
+    localStorage.setItem(KEY, '{"version":1,"views":[{"id":"a","name":"A"');
+    expect(() => getSavedViews()).not.toThrow();
+    expect(getSavedViews()).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("drops entries missing required fields and rewrites storage", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        version: 1,
+        views: [
+          { name: "No Id", filters: {} },
+          { id: "b", filters: {} },
+          { id: "c", name: "Valid", filters: { status: "ok" } },
+        ],
+      })
+    );
+    expect(getSavedViews()).toEqual([{ id: "c", name: "Valid", filters: { status: "ok" } }]);
+    expect(JSON.parse(localStorage.getItem(KEY)!).views).toEqual([
+      { id: "c", name: "Valid", filters: { status: "ok" } },
+    ]);
+  });
+
+  it("round-trips valid saved views unchanged", () => {
+    const views = [
+      { id: "a", name: "A", filters: { status: "ok", search: "abc" } },
+      { id: "b", name: "B", filters: { dateFrom: "2026-01-01", dateTo: "2026-02-01" } },
+    ];
+    storeSavedViews(views);
+    expect(getSavedViews()).toEqual(views);
+  });
+
   it("drops unknown filter fields from stored views", () => {
     localStorage.setItem(
       KEY,
