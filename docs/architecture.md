@@ -97,12 +97,34 @@ id in `localStorage`. Nothing else talks to `StellarWalletsKit` directly except
 
 ## Data flow
 
+All RPC traffic goes through `SorobanProvider`, which owns the single event
+poller and publishes its state on a React context. Components never talk to
+`rpc.Server` directly; they read the context through the hooks in
+`lib/soroban/`.
+
 ```text
-SorobanProvider ──poll──> rpc.Server (getEvents)  ──> normalized events
-                                                          │
-                                          transactionMerge │ + MOCK_TXS baseline
-                                                          ▼
-                                            useLiveTransactions ──> tables, stat cards
+SorobanProvider (lib/soroban/SorobanProvider.tsx)
+  │  polls rpc.Server.getEvents(), tracks health + failover
+  │  exposes context: events, health, contractId, network
+  │
+  ├── useSorobanEvents() ──> useLiveTransactions()
+  │                             │  merges live events over MOCK_TXS
+  │                             │  (transactionMerge.ts)
+  │                             │  enriches placeholders via
+  │                             │  simulateContractCall()
+  │                             ▼
+  │                           tables, stat cards
+  │
+  ├── useSoroban() ──> useLiveContractInfo()
+  │                      │  health() / version() through
+  │                      │  getCachedContractAbi() + simulateContractCall()
+  │                      ▼
+  │                    ContractInfoPanel
+  │
+  └── useSorobanHealth() ──> useSorobanStatus()
+                               │  derives connection status + failover state
+                               ▼
+                             footer status indicator
 
 WalletProvider.address ──> invokeContract() ──> TransactionBuilder
                                                -> signTransaction (extension)
@@ -112,7 +134,10 @@ WalletProvider.address ──> invokeContract() ──> TransactionBuilder
 
 Read-only paths (`simulateContractCall`) build the same transaction and call
 `simulateTransaction()` instead, so a `get_transaction` lookup needs an address
-but never a signature.
+but never a signature. `useLiveContractInfo` uses that same read-only path to
+read `health()` and `version()` from the contract, with the ABI served from
+`getCachedContractAbi()`.
+=======
 
 ## Mock data and the live path
 

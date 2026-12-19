@@ -32,6 +32,10 @@ On-chain reads all go through
 
 ## Example
 
+The block below is the exact output of `node scripts/docs/abi-reference.mjs`
+for the documented contract. Regenerate it with that command rather than
+editing it by hand — the generator is the source of truth for this snippet.
+
 ```ts
 import type { ContractInfo } from "@/lib/soroban/types";
 
