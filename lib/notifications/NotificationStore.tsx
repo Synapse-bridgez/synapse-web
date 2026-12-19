@@ -24,7 +24,9 @@ export interface AppNotification {
 }
 
 const MAX_NOTIFICATIONS = 50;
+const MAX_DISMISSED_IDS = 200;
 const STORAGE_KEY = "synapse-notifications";
+const DISMISSED_STORAGE_KEY = `${STORAGE_KEY}-dismissed`;
 
 function persistNotifications(notifications: AppNotification[]): void {
   if (typeof window === "undefined") return;
@@ -36,6 +38,34 @@ function persistNotifications(notifications: AppNotification[]): void {
   }
 }
 
+function persistDismissedIds(ids: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      DISMISSED_STORAGE_KEY,
+      JSON.stringify(ids.slice(-MAX_DISMISSED_IDS)),
+    );
+  } catch {
+    // Storage write failed (quota exceeded, private mode, etc.).
+    // Dismissals still apply for the current session.
+  }
+}
+
+function loadDismissedIds(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(DISMISSED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+      .slice(-MAX_DISMISSED_IDS);
+  } catch {
+    return [];
+  }
+}
+
 function loadPersistedNotifications(): AppNotification[] {
   if (typeof window === "undefined") return [];
   try {
@@ -43,7 +73,10 @@ function loadPersistedNotifications(): AppNotification[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed as AppNotification[];
+    const dismissed = new Set(loadDismissedIds());
+    return (parsed as AppNotification[]).filter(
+      (n) => !n || typeof n.id !== "string" || n.id.length === 0 || !dismissed.has(n.id),
+    );
   } catch {
     return [];
   }
@@ -52,6 +85,7 @@ function loadPersistedNotifications(): AppNotification[] {
 interface State {
   notifications: AppNotification[];
   seenEventIds: Set<string>;
+  dismissedIds: string[];
 }
 
 type Action =
@@ -64,9 +98,13 @@ function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "ADD": {
       if (state.seenEventIds.has(action.eventId)) return state;
-      const next = [action.notification, ...state.notifications].slice(0, MAX_NOTIFICATIONS);
       const seen = new Set<string>(state.seenEventIds);
       seen.add(action.eventId);
+      const id = action.notification.id;
+      if (id && state.dismissedIds.includes(id)) {
+        return { ...state, seenEventIds: seen };
+      }
+      const next = [action.notification, ...state.notifications].slice(0, MAX_NOTIFICATIONS);
       return { notifications: next, seenEventIds: seen };
     }
     case "MARK_ALL_READ":
@@ -74,13 +112,49 @@ function reducer(state: State, action: Action): State {
         ...state,
         notifications: state.notifications.map((n) => ({ ...n, read: true })),
       };
-    case "DISMISS":
+    case "DISMISS": {
+      const dismissedIds = action.id
+        ? [...state.dismissedIds.filter((id) => id !== action.id), action.id].slice(
+            -MAX_DISMISSED_IDS,
+          )
+        : state.dismissedIds;
       return {
         ...state,
         notifications: state.notifications.filter((n) => n.id !== action.id),
+        dismissedIds,
       };
+    }
     case "CLEAR_ALL":
       return { ...state, notifications: [] };
+>>>> End of search/replace block
+
+<<<<<<< SEARCH
+  const [state, dispatch] = useReducer(reducer, {
+    notifications: loadPersistedNotifications(),
+    seenEventIds: new Set<string>(),
+  });
+
+  // Persist to storage after every change, but never lose the in-memory state
+  // when the write throws (quota exceeded, private mode, etc.).
+  useEffect(() => {
+    persistNotifications(state.notifications);
+  }, [state.notifications]);
+=======
+  const [state, dispatch] = useReducer(reducer, {
+    notifications: loadPersistedNotifications(),
+    seenEventIds: new Set<string>(),
+    dismissedIds: loadDismissedIds(),
+  });
+
+  // Persist to storage after every change, but never lose the in-memory state
+  // when the write throws (quota exceeded, private mode, etc.).
+  useEffect(() => {
+    persistNotifications(state.notifications);
+  }, [state.notifications]);
+
+  useEffect(() => {
+    persistDismissedIds(state.dismissedIds);
+  }, [state.dismissedIds]);
     default:
       return state;
   }

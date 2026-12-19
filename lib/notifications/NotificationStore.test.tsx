@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { NotificationProvider, useNotifications } from "./NotificationStore";
 import type { NormalizedSorobanEvent } from "@/lib/soroban/events";
 import type { ReactNode } from "react";
+import * as storage from "@/lib/utils/storage";
 
 // Mock useSorobanEvents so we control the event stream
 const mockEvents: NormalizedSorobanEvent[] = [];
@@ -32,6 +33,7 @@ describe("NotificationStore reducer via provider", () => {
   beforeEach(() => {
     mockEvents.length = 0;
     vi.clearAllMocks();
+    window.localStorage.clear();
   });
 
   it("starts with zero notifications", () => {
@@ -114,5 +116,47 @@ describe("NotificationStore reducer via provider", () => {
     const first = result.current.notifications[0]!;
     const last = result.current.notifications[result.current.notifications.length - 1]!;
     expect(first.timestamp).toBeGreaterThanOrEqual(last.timestamp);
+  });
+
+  it("keeps a dismissed notification hidden after remount (reload)", () => {
+    mockEvents.push(makeEvent({ id: "evt-persist-1" }), makeEvent({ id: "evt-persist-2" }));
+
+    const first = renderHook(() => useNotifications(), { wrapper });
+    expect(first.result.current.notifications).toHaveLength(2);
+    const dismissedId = first.result.current.notifications[0]!.id;
+    act(() => first.result.current.dismiss(dismissedId));
+    expect(first.result.current.notifications).toHaveLength(1);
+    first.unmount();
+
+    // Simulate a page reload: fresh provider, same event stream and storage
+    const second = renderHook(() => useNotifications(), { wrapper });
+    expect(second.result.current.notifications).toHaveLength(1);
+    expect(second.result.current.notifications.some((n) => n.id === dismissedId)).toBe(false);
+  });
+
+  it("still renders notifications without a stable id", () => {
+    mockEvents.push(makeEvent({ id: "evt-stable" }), makeEvent({ id: "" }));
+    const { result } = renderHook(() => useNotifications(), { wrapper });
+    expect(result.current.notifications).toHaveLength(2);
+  });
+
+  it("caps the stored dismissed id list", () => {
+    const setItemSpy = vi.spyOn(storage, "setItem");
+    mockEvents.push(makeEvent({ id: "evt-cap-dismiss" }));
+    const { result } = renderHook(() => useNotifications(), { wrapper });
+
+    for (let i = 0; i < 300; i++) {
+      act(() => result.current.dismiss(`dismissed-${i}`));
+    }
+
+    const dismissedWrites = setItemSpy.mock.calls.filter(([key]) =>
+      String(key).toLowerCase().includes("dismiss")
+    );
+    expect(dismissedWrites.length).toBeGreaterThan(0);
+    const lastValue = dismissedWrites[dismissedWrites.length - 1]![1];
+    const parsed = typeof lastValue === "string" ? JSON.parse(lastValue) : lastValue;
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(parsed.length).toBeLessThanOrEqual(200);
+    setItemSpy.mockRestore();
   });
 });

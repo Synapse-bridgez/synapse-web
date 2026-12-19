@@ -19,12 +19,16 @@ const CSV_HEADERS = [
  * injection by prefixing values that start with = + - @ with a single quote.
  */
 export function escapeCsvField(value: string | number): string {
-  let str = String(value);
-  // shortcut: leading-quote prefix also hits negative numbers (e.g. "-5" -> "'-5"); acceptable for export-only data
+  // Numeric fields are emitted unquoted and never formula-prefixed
+  if (typeof value === "number") {
+    return String(value);
+  }
+  let str = value;
+  // Neutralise spreadsheet formula injection by prefixing values that start with = + - @
   if (/^[=+\-@]/.test(str)) {
     str = `'${str}`;
   }
-  // Wrap in quotes if the field contains a comma, quote, newline, or carriage return
+  // RFC 4180: double embedded quotes and wrap if the field contains a comma, quote, newline, or carriage return
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -32,7 +36,13 @@ export function escapeCsvField(value: string | number): string {
 }
 
 function txToCsvRow(tx: Transaction): string {
-  return CSV_HEADERS.map((key) => escapeCsvField(tx[key as keyof Transaction] as string | number)).join(",");
+  return CSV_HEADERS.map((key) => {
+    const value = tx[key as keyof Transaction];
+    if (typeof value === "number") {
+      return escapeCsvField(value);
+    }
+    return escapeCsvField(value == null ? "" : String(value));
+  }).join(",");
 }
 
 /**

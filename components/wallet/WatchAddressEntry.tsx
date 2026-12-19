@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useWallet } from "@/lib/wallet/WalletProvider";
+import { saveAddressBookEntry } from "@/lib/wallet/addressBook";
 
 /**
  * Validates that a string is a well-formed Stellar public key (ed25519, G...).
@@ -19,6 +20,7 @@ export function isValidStellarAddress(address: string): boolean {
 export default function WatchAddressEntry() {
   const { mode, watchAddress, disconnect, address: watchedAddress } = useWallet();
   const [address, setAddress] = useState("");
+  const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const trimmed = address.trim();
@@ -28,6 +30,11 @@ export default function WatchAddressEntry() {
     event.preventDefault();
     if (!valid) {
       setError("Enter a valid Stellar public key (starts with G, 56 characters).");
+      return;
+    }
+    const result = saveAddressBookEntry({ label, address: trimmed });
+    if (!result.ok) {
+      setError(result.error.message);
       return;
     }
     setError(null);
@@ -68,7 +75,20 @@ export default function WatchAddressEntry() {
       <p className="mt-1 text-xs text-gray-500">
         View dashboard data for any Stellar address without connecting a wallet.
       </p>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <input
+          id="watch-label"
+          type="text"
+          value={label}
+          onChange={(event) => {
+            setLabel(event.target.value);
+            if (error) setError(null);
+          }}
+          placeholder="Label (e.g. Treasury)"
+          autoComplete="off"
+          aria-label="Address label"
+          className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-xs text-gray-900 focus:border-gray-500 focus:outline-none"
+        />
         <input
           id="watch-address"
           type="text"
@@ -90,7 +110,11 @@ export default function WatchAddressEntry() {
           Watch
         </button>
       </div>
-      {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-red-600">
+          {error}
+        </p>
+      ) : null}
     </form>
   );
 }
