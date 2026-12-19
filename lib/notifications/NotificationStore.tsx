@@ -30,9 +30,13 @@ function persistNotifications(notifications: AppNotification[]): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(notifications));
-  } catch {
+  } catch (error) {
     // Storage write failed (quota exceeded, private mode, etc.).
     // The in-memory store is NOT cleared — notifications remain visible for the session.
+    console.warn(
+      `Failed to persist notifications to ${STORAGE_KEY}:`,
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }
 

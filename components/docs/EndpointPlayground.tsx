@@ -8,6 +8,13 @@ import { LiveRegion } from "@/components/ui/LiveRegion";
 
 const STATE_CHANGING = new Set(["one-time", "relay_signer", "admin"]);
 
+function readHttpStatus(caught: unknown): number | null {
+  if (typeof caught !== "object" || caught === null) return null;
+  const candidate = caught as { status?: unknown; response?: { status?: unknown } };
+  const status = candidate.status ?? candidate.response?.status;
+  return typeof status === "number" && Number.isFinite(status) ? status : null;
+}
+
 export function EndpointPlayground({ endpoint }: { endpoint: (typeof ABI_ENDPOINTS)[number] }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [result, setResult] = useState<string | null>(null);
@@ -37,7 +44,9 @@ export function EndpointPlayground({ endpoint }: { endpoint: (typeof ABI_ENDPOIN
         : await submitCall(endpoint.name, buildArgs());
       setResult(JSON.stringify(response, null, 2));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      const status = readHttpStatus(caught);
+      setError(status !== null ? `HTTP ${status}: ${message}` : message);
     } finally {
       setBusy(false);
       if (action === "submit") setConfirming(false);
@@ -68,7 +77,10 @@ export function EndpointPlayground({ endpoint }: { endpoint: (typeof ABI_ENDPOIN
       )}
       {error && (
         <LiveRegion>
-          <pre style={{ fontFamily: MONO, fontSize: 10, color: "#EF5350", whiteSpace: "pre-wrap", margin: 0 }}>{error}</pre>
+          <div style={{ border: "1px solid #EF5350", background: "#1A1113", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={{ fontFamily: MONO, fontSize: 9, color: "#EF5350", letterSpacing: "0.08em" }}>REQUEST FAILED</span>
+            <pre style={{ fontFamily: MONO, fontSize: 10, color: "#EF5350", whiteSpace: "pre-wrap", margin: 0 }}>{error}</pre>
+          </div>
         </LiveRegion>
       )}
       {result && <pre style={{ fontFamily: MONO, fontSize: 10, color: "#66BB6A", whiteSpace: "pre-wrap", margin: 0 }}>{result}</pre>}

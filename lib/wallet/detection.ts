@@ -7,6 +7,8 @@ export interface ExtensionCheckResult {
   xbull: boolean;
   albedo: boolean;
   hasAny: boolean;
+  probeErrors?: Record<string, string>;
+  probeFailed?: boolean;
 }
 
 type WalletWindow = Window & {
@@ -21,20 +23,27 @@ type WalletWindow = Window & {
 
 const reportedProbeFailures = new Set<string>();
 
+interface ProbeOutcome {
+  available: boolean;
+  error?: string;
+}
+
 /**
  * Runs a single wallet probe. A provider whose injected property throws (e.g. a
  * throwing getter) counts as "not available" and is logged once, so it cannot
- * abort detection for the other wallets.
+ * abort detection for the other wallets. The thrown error message is also
+ * returned so callers can distinguish a probe failure from a missing wallet.
  */
-function probeWallet(name: string, probe: () => unknown): boolean {
+function probeWallet(name: string, probe: () => unknown): ProbeOutcome {
   try {
-    return Boolean(probe());
+    return { available: Boolean(probe()) };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     if (!reportedProbeFailures.has(name)) {
       reportedProbeFailures.add(name);
       console.warn(`Wallet detection probe for ${name} threw; treating it as unavailable.`, error);
     }
-    return false;
+    return { available: false, error: message };
   }
 }
 
@@ -52,29 +61,44 @@ export function checkInstalledExtensions(): ExtensionCheckResult {
   }
 
   const win = window as WalletWindow;
+  const probeErrors: Record<string, string> = {};
 
   // Freighter detection
-  const freighter = probeWallet(
+  const freighterOutcome = probeWallet(
     "freighter",
     () => win.freighterApi || win.freighter || (win.stellar && win.stellar.freighter)
   );
+  if (freighterOutcome.error !== undefined) {
+    probeErrors.freighter = freighterOutcome.error;
+  }
 
   // xBull detection
-  const xbull = probeWallet(
+  const xbullOutcome = probeWallet(
     "xbull",
     () => win.xBull || win.xbull || win.xBullWallet || (win.stellar && win.stellar.xbull)
   );
+  if (xbullOutcome.error !== undefined) {
+    probeErrors.xbull = xbullOutcome.error;
+  }
 
   // Albedo detection
-  const albedo = probeWallet("albedo", () => win.albedo);
+  const albedoOutcome = probeWallet("albedo", () => win.albedo);
+  if (albedoOutcome.error !== undefined) {
+    probeErrors.albedo = albedoOutcome.error;
+  }
 
+  const freighter = freighterOutcome.available;
+  const xbull = xbullOutcome.available;
+  const albedo = albedoOutcome.available;
   const hasAny = freighter || xbull || albedo;
+  const probeFailed = Object.keys(probeErrors).length > 0;
 
   return {
     freighter,
     xbull,
     albedo,
     hasAny,
+    ...(probeFailed ? { probeErrors, probeFailed } : { probeFailed: false }),
   };
 }
 
@@ -87,6 +111,7 @@ export function useWalletExtensionDetection() {
     xbull: false,
     albedo: false,
     hasAny: false,
+    probeFailed: false,
   });
   const [checked, setChecked] = useState(false);
 

@@ -17,6 +17,10 @@ const eslintConfig = defineConfig([
     // `npm run lint` runs in CI on a clean checkout, so it only shows up after
     // a local coverage run.
     "coverage/**",
+    // Intentionally violating fixture used by the lint regression test. It is
+    // linted explicitly with `--no-ignore` by that test, so excluding it here
+    // keeps `npm run lint` green on a fresh clone without losing coverage.
+    "test-fixtures/**",
   ]),
 
   // An eslint-disable comment that no longer suppresses anything is a fixed
