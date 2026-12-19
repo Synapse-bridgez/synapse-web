@@ -61,6 +61,20 @@ export function reportError(error: unknown, context: TelemetryContext = {}): voi
 }
 
 /**
+ * Capture an exception for the telemetry provider (e.g. Sentry).
+ *
+ * Reuses the scrubbing and fire-and-forget semantics of `reportError`, and
+ * accepts optional `componentStack` / `tab` context so render errors can be
+ * attributed to the crashing tab.
+ */
+export function captureException(
+  error: unknown,
+  context: TelemetryContext & { componentStack?: string; tab?: string } = {},
+): void {
+  reportError(error, context);
+}
+
+/**
  * Report a web vitals metric to the telemetry provider.
  *
  * Kept in this module so the reporter can load it lazily via dynamic import,
@@ -194,6 +208,18 @@ export function reportError(
   } catch (err) {
     surfaceTransportFailure(err);
   }
+}
+
+/**
+ * Captures an exception through the registered transport, preserving the
+ * component stack and tab context for render errors. Fire-and-forget: never
+ * throws.
+ */
+export function captureException(
+  error: unknown,
+  context: Record<string, unknown> = {},
+): void {
+  reportError(error, context);
 }
 
 function getMetricProvider(): MetricProvider | null {

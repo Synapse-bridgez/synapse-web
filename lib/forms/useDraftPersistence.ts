@@ -157,6 +157,7 @@ export function useDraftPersistence<T>({
 
   const schedulePersist = useCallback(() => {
     if (!resolvedStorage) {
+      // Storage unavailable: surface the failure and keep the in-memory draft.
       setSaveError((prev) => prev ?? new Error("Draft storage is unavailable"));
       return;
     }
@@ -168,6 +169,7 @@ export function useDraftPersistence<T>({
         setSaveError(null);
       } catch (err) {
         // Persistence is best-effort, but the failure must be visible to callers.
+        // The in-memory draft is intentionally left untouched so nothing is lost.
         setSaveError(err instanceof Error ? err : new Error(String(err)));
       }
     }, debounceMs);
@@ -213,6 +215,8 @@ export function useDraftPersistence<T>({
         // ignore
       }
     }
+    // A successful submission clears the draft; any prior write error is stale.
+    setSaveError(null);
   }, [key, resolvedStorage]);
 
   return {

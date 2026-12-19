@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { selectContract } from "../../lib/soroban/contractSelection";
+import { enqueueToast } from "../../lib/toast/toastQueue";
 
 export interface ContractOption {
   id: string;
@@ -24,6 +25,23 @@ export function ContractSwitcher({
     [storedId, contracts],
   );
 
+  const [pendingId, setPendingId] = useState<string | null>(null);
+
+  const handleSelect = async (id: string) => {
+    setPendingId(id);
+    try {
+      await selectContract(id, contracts);
+      onSelect(id);
+    } catch {
+      enqueueToast({
+        type: "error",
+        message: `Failed to load contract ${id}. Selection reverted.`,
+      });
+    } finally {
+      setPendingId(null);
+    }
+  };
+
   if (selection.status === "missing") {
     return (
       <div className="contract-switcher contract-switcher--missing" role="alert">
@@ -34,7 +52,10 @@ export function ContractSwitcher({
         <select
           aria-label="Select a contract"
           value=""
-          onChange={(event) => onSelect(event.target.value)}
+          disabled={pendingId !== null}
+          onChange={(event) => {
+            void handleSelect(event.target.value);
+          }}
         >
           <option value="" disabled>
             Select a contract
@@ -56,7 +77,10 @@ export function ContractSwitcher({
       className="contract-switcher"
       aria-label="Select a contract"
       value={selectedId}
-      onChange={(event) => onSelect(event.target.value)}
+      disabled={pendingId !== null}
+      onChange={(event) => {
+        void handleSelect(event.target.value);
+      }}
     >
       {selection.status === "none" && !selection.contract ? (
         <option value="" disabled>

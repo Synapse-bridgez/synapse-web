@@ -10,6 +10,7 @@ import {
 } from "./transactionMerge";
 import { useWallet } from "@/lib/wallet/WalletProvider";
 import { toast } from "@/lib/toast/toastQueue";
+import { increment } from "@/lib/telemetry/metrics";
 import type { Transaction } from "@/lib/types";
 
 const RPC_URL = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -82,7 +83,10 @@ export function useLiveTransactions(): LiveTransactionsResult {
       setTransactions(data.slice(0, limit));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err : new Error(String(err)));
+      const error = err instanceof Error ? err : new Error(String(err));
+      const kind = RATE_LIMIT_PATTERN.test(error.message) ? "rate_limit" : undefined;
+      increment("synapse_tx_fetch_failures_total", kind ? { kind } : undefined);
+      setError(error);
     } finally {
       setLoading(false);
     }
@@ -153,6 +157,8 @@ export function useLiveTransactions(): LiveTransactionsResult {
         })
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
+          const kind = RATE_LIMIT_PATTERN.test(message) ? "rate_limit" : undefined;
+          increment("synapse_tx_fetch_failures_total", kind ? { kind } : undefined);
           setFetchError(message);
         });
     }

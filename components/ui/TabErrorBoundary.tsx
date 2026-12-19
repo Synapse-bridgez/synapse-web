@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { reportError } from '@/lib/telemetry';
+import { getActiveTab } from '@/lib/tabs';
 
 interface TabErrorBoundaryProps {
   /** Name of the tab, used as telemetry context. */
@@ -74,13 +75,24 @@ export class TabErrorBoundary extends React.Component<
 > {
   state: TabErrorBoundaryState = { hasError: false };
 
+  /** Prevents duplicate reports when React re-invokes the boundary. */
+  private hasReported = false;
+
   static getDerivedStateFromError(): TabErrorBoundaryState {
     return { hasError: true };
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    if (this.hasReported) {
+      return;
+    }
+    this.hasReported = true;
+
+    const tabName = this.props.tabName ?? getActiveTab();
+
     reportError(error, {
-      tabName: this.props.tabName,
+      event: 'tab_render_error',
+      tabName,
       walletConnected: this.props.walletConnected,
       walletAddress: this.props.walletAddress,
       contractId: this.props.contractId,
@@ -89,6 +101,7 @@ export class TabErrorBoundary extends React.Component<
   }
 
   private handleRetry = (): void => {
+    this.hasReported = false;
     this.setState({ hasError: false });
   };
 
