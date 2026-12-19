@@ -4,15 +4,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Shell } from "./Shell";
 import { ToastProvider } from "@/components/ui/Toast";
 
+// ── dependency mocks ────────────────────────────────────────────────────────
+
 vi.mock("@/lib/wallet/WalletProvider", () => ({
   useWallet: () => ({
     address: null,
+    accounts: [],
     connecting: false,
     error: null,
     connect: vi.fn(),
     disconnect: vi.fn(),
+    switchAccount: vi.fn(),
   }),
-  WalletProvider: ({ children }: any) => <div>{children}</div>,
+  WalletProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 vi.mock("@/lib/soroban/useSorobanStatus", () => ({
@@ -34,51 +38,186 @@ vi.mock("@/lib/wallet/detection", () => ({
   }),
 }));
 
-describe("Shell Code-Splitting & Navigation Suite", () => {
+vi.mock("@/lib/flags/FlagProvider", () => ({
+  useFlag: (_key: string) => true,
+  useFlags: () => ({
+    flags: {},
+    isEnabled: () => true,
+    status: "ready",
+    source: "empty",
+    stale: false,
+    refresh: vi.fn(),
+  }),
+  FlagProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/lib/i18n/I18nProvider", () => ({
+  useTranslations: (ns: string) => (key: string) => {
+    // Return tab keys uppercased so the tests can query by /DASHBOARD/i etc.
+    if (key.startsWith("tabs.")) return key.replace("tabs.", "").toUpperCase();
+    return key;
+  },
+  useLocale: () => "en",
+  I18nProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/lib/notifications/NotificationStore", () => ({
+  NotificationProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("./notifications/NotificationCenter", () => ({
+  NotificationCenter: () => null,
+}));
+
+vi.mock("@/components/wallet/SessionAuditPanel", () => ({
+  SessionAuditPanel: () => null,
+}));
+
+vi.mock("@/components/wallet/OriginBadge", () => ({
+  OriginBadge: () => null,
+}));
+
+vi.mock("@/components/ui/ContractSwitcher", () => ({
+  ContractSwitcher: () => null,
+}));
+
+vi.mock("@/components/wallet/NoWalletGuidance", () => ({
+  NoWalletGuidance: () => null,
+}));
+
+vi.mock("@/lib/dev-tools/ProfilerOverlay", () => ({
+  Profiled: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ProfilerOverlay: () => null,
+}));
+
+vi.mock("@/components/onboarding/GuidedTour", () => ({
+  GuidedTour: () => null,
+}));
+
+vi.mock("./command-palette/CommandPalette", () => ({
+  CommandPalette: () => null,
+}));
+
+vi.mock("@/components/ui/TabErrorBoundary", () => ({
+  TabErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+// Stub out all lazy-loaded tab modules
+vi.mock("./dashboard/DashboardTab", () => ({
+  DashboardTab: () => <div>Dashboard</div>,
+}));
+vi.mock("./transactions/TransactionsTab", () => ({
+  TransactionsTab: () => <div>Transactions</div>,
+}));
+vi.mock("./admin/AdminTab", () => ({
+  AdminTab: () => <div>Admin</div>,
+}));
+vi.mock("./docs/DocsTab", () => ({
+  DocsTab: () => <div>Docs</div>,
+}));
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+function renderShell(initialTab?: Parameters<typeof Shell>[0]["initialTab"]) {
+  return render(
+    <ToastProvider>
+      <Shell initialTab={initialTab} />
+    </ToastProvider>
+  );
+}
+
+// ── tests ────────────────────────────────────────────────────────────────────
+
+describe("Shell tab bar — ARIA and keyboard", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("renders default dashboard tab correctly", () => {
-    render(
-      <ToastProvider>
-        <Shell />
-      </ToastProvider>
-    );
-    const activeTab = screen.getByRole("tab", { name: /DASHBOARD/i });
-    expect(activeTab.getAttribute("aria-selected")).toBe("true");
+  it("renders a tablist container", () => {
+    renderShell();
+    expect(screen.getByRole("tablist")).toBeInTheDocument();
   });
 
-  it("supports direct linking / initialTab prop to load non-default tab", () => {
-    render(
-      <ToastProvider>
-        <Shell initialTab="transactions" />
-      </ToastProvider>
-    );
-    const activeTab = screen.getByRole("tab", { name: /TRANSACTIONS/i });
-    expect(activeTab.getAttribute("aria-selected")).toBe("true");
+  it("renders the default dashboard tab as selected", () => {
+    renderShell();
+    const tab = screen.getByRole("tab", { name: /DASHBOARD/i });
+    expect(tab).toHaveAttribute("aria-selected", "true");
   });
 
-  it("navigates between tabs via click", () => {
-    render(
-      <ToastProvider>
-        <Shell />
-      </ToastProvider>
-    );
+  it("sets aria-selected=false on non-active tabs", () => {
+    renderShell();
+    const tab = screen.getByRole("tab", { name: /TRANSACTIONS/i });
+    expect(tab).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("honours the initialTab prop", () => {
+    renderShell("transactions");
+    const tab = screen.getByRole("tab", { name: /TRANSACTIONS/i });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("links each tab to its panel via aria-controls / aria-labelledby", () => {
+    renderShell();
+    const tab = screen.getByRole("tab", { name: /DASHBOARD/i });
+    expect(tab).toHaveAttribute("aria-controls", "tabpanel-dashboard");
+    expect(tab).toHaveAttribute("id", "tab-dashboard");
+
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveAttribute("aria-labelledby", "tab-dashboard");
+    expect(panel).toHaveAttribute("id", "tabpanel-dashboard");
+  });
+
+  it("switches tab on click and updates aria-selected", () => {
+    renderShell();
     const adminTab = screen.getByRole("tab", { name: /ADMIN/i });
     fireEvent.click(adminTab);
-    expect(adminTab.getAttribute("aria-selected")).toBe("true");
+    expect(adminTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /DASHBOARD/i })).toHaveAttribute(
+      "aria-selected",
+      "false"
+    );
   });
 
-  it("navigates between tabs via keyboard arrow keys", () => {
-    render(
-      <ToastProvider>
-        <Shell />
-      </ToastProvider>
-    );
+  it("moves to next tab on ArrowRight", () => {
+    renderShell();
     const dashboardTab = screen.getByRole("tab", { name: /DASHBOARD/i });
     fireEvent.keyDown(dashboardTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: /TRANSACTIONS/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  });
+
+  it("moves to previous tab on ArrowLeft", () => {
+    renderShell("transactions");
     const transactionsTab = screen.getByRole("tab", { name: /TRANSACTIONS/i });
-    expect(transactionsTab.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(transactionsTab, { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: /DASHBOARD/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  });
+
+  it("wraps from last tab back to first on ArrowRight", () => {
+    renderShell("docs");
+    const docsTab = screen.getByRole("tab", { name: /DOCS/i });
+    fireEvent.keyDown(docsTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: /DASHBOARD/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  });
+
+  it("wraps from first tab to last on ArrowLeft", () => {
+    renderShell("dashboard");
+    const dashboardTab = screen.getByRole("tab", { name: /DASHBOARD/i });
+    fireEvent.keyDown(dashboardTab, { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: /DOCS/i })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("inactive tabs have tabIndex -1 and active tab has tabIndex 0", () => {
+    renderShell();
+    expect(screen.getByRole("tab", { name: /DASHBOARD/i })).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tab", { name: /TRANSACTIONS/i })).toHaveAttribute("tabindex", "-1");
   });
 });

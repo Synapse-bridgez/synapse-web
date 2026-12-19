@@ -3,18 +3,31 @@ import type { Tab } from "@/components/Shell";
 import { AMBER, DIM, MONO } from "@/lib/constants";
 
 interface ShellTabButtonProps {
+  /** The tab this button represents. */
   tab: Tab;
+  /** Whether this tab is currently selected. */
   active: boolean;
+  /** Whether the shell is in mobile layout. */
   mobile: boolean;
+  /** Display label — defaults to the uppercased tab key if omitted. */
+  label?: string;
   onSelect: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-export function ShellTabButton({ tab, active, mobile, onSelect, onKeyDown }: ShellTabButtonProps) {
+export function ShellTabButton({
+  tab,
+  active,
+  mobile,
+  label,
+  onSelect,
+  onKeyDown,
+}: ShellTabButtonProps) {
   return (
     <button
       id={`tab-${tab}`}
       className="shell-tab"
+      type="button"
       role="tab"
       aria-selected={active}
       aria-controls={`tabpanel-${tab}`}
@@ -39,13 +52,13 @@ export function ShellTabButton({ tab, active, mobile, onSelect, onKeyDown }: She
         outlineOffset: "-2px",
       }}
       onMouseEnter={(event) => {
-        if (!active) event.currentTarget.style.color = "var(--fg-hover)";
+        if (!active) event.currentTarget.style.color = "var(--fg-hover, " + AMBER + ")";
       }}
       onMouseLeave={(event) => {
         if (!active) event.currentTarget.style.color = DIM;
       }}
     >
-      {tab.toUpperCase()}
+      {label ?? tab.toUpperCase()}
     </button>
   );
 }
