@@ -41,6 +41,11 @@ export interface SorobanNetwork {
   networkPassphrase: string;
 }
 
+export interface SorobanErrorDetail {
+  message: string;
+  code?: string | number;
+}
+
 interface SorobanContextValue {
   contractId: string | undefined;
   setContractId: (id: string | undefined) => void;
@@ -57,6 +62,7 @@ interface SorobanContextValue {
   clearCustomEndpoint: () => void;
   network: SorobanNetwork;
   setNetwork: (network: SorobanNetwork) => void;
+  errorDetail?: SorobanErrorDetail;
 }
 
 const SorobanContext = createContext<SorobanContextValue>({
@@ -87,7 +93,32 @@ const SorobanContext = createContext<SorobanContextValue>({
   clearCustomEndpoint: () => {},
   network: { rpcUrl: DEFAULT_RPC_URL, networkPassphrase: "" },
   setNetwork: () => {},
+  errorDetail: undefined,
 });
+
+function extractErrorDetail(error: unknown): SorobanErrorDetail {
+  if (error instanceof Error) {
+    const code = (error as Error & { code?: string | number }).code;
+    return { message: error.message || String(error), code };
+  }
+  if (typeof error === "string") {
+    return { message: error };
+  }
+  if (error && typeof error === "object") {
+    const record = error as { message?: unknown; code?: unknown };
+    const message =
+      typeof record.message === "string" && record.message
+        ? record.message
+        : JSON.stringify(error);
+    const code =
+      typeof record.code === "string" || typeof record.code === "number"
+        ? record.code
+        : undefined;
+    return { message, code };
+  }
+  return { message: String(error) };
+}
+=======
 
 export function useSoroban() {
   return useContext(SorobanContext);
@@ -267,6 +298,7 @@ export function SorobanProvider({
   });
   const [customRpcUrl, setCustomRpcUrl] = useState<string | null>(null);
   const [networkPassphrase, setNetworkPassphrase] = useState(expectedNetworkPassphrase ?? "");
+  const [errorDetail, setErrorDetail] = useState<SorobanErrorDetail | undefined>(undefined);
 
   useEffect(() => {
     setCustomRpcUrl(readStoredCustomRpcUrl());
@@ -326,6 +358,7 @@ export function SorobanProvider({
   useEffect(() => {
     // Clear previous events and health to prevent stale leakage
     setEvents([]);
+    setErrorDetail(undefined);
     setHealth({
       connected: false,
       lastCheck: 0,
@@ -333,10 +366,30 @@ export function SorobanProvider({
       error: null,
     });
 
-    const newPoller = createSorobanEventPoller(activeRpcUrl, activeContractId);
+    let newPoller: SorobanEventPoller;
+    try {
+      newPoller = createSorobanEventPoller(activeRpcUrl, activeContractId);
+    } catch (error) {
+      const detail = extractErrorDetail(error);
+      setErrorDetail(detail);
+      setHealth({
+        connected: false,
+        lastCheck: Date.now(),
+        lastEventTimestamp: null,
+        error: detail.message,
+      });
+      return;
+    }
     setPoller(newPoller);
 
-    const unsubHealth = newPoller.onHealth(setHealth);
+    const unsubHealth = newPoller.onHealth((nextHealth) => {
+      if (nextHealth.error) {
+        setErrorDetail({ message: nextHealth.error });
+      } else {
+        setErrorDetail(undefined);
+      }
+      setHealth(nextHealth);
+    });
     const unsubEvents = newPoller.onEvents((newEvents) => {
       setEvents((prev) => {
         const combined = [...newEvents, ...prev];
@@ -344,7 +397,18 @@ export function SorobanProvider({
       });
     });
 
-    newPoller.start();
+    try {
+      newPoller.start();
+    } catch (error) {
+      const detail = extractErrorDetail(error);
+      setErrorDetail(detail);
+      setHealth({
+        connected: false,
+        lastCheck: Date.now(),
+        lastEventTimestamp: null,
+        error: detail.message,
+      });
+    }
 
     return () => {
       newPoller.stop();
@@ -443,6 +507,7 @@ export function SorobanProvider({
       clearCustomEndpoint,
       network,
       setNetwork,
+      errorDetail,
     }),
     [
       activeContractId,
@@ -460,6 +525,7 @@ export function SorobanProvider({
       clearCustomEndpoint,
       network,
       setNetwork,
+      errorDetail,
     ]
   );
 
@@ -472,6 +538,10 @@ export function useSorobanEvents() {
 
 export function useSorobanHealth() {
   return useSoroban().health;
+}
+
+export function useSorobanErrorDetail() {
+  return useSoroban().errorDetail;
 }
 
 export function useSorobanRpcConfig() {

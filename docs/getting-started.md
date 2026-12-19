@@ -12,6 +12,10 @@ Use Node 20, the version pinned in [`.nvmrc`](../.nvmrc):
 nvm install && nvm use   # reads .nvmrc
 ```
 
+`npm run dev` and the other scripts run `scripts/check-toolchain.mjs` first. If
+your Node version does not match `.nvmrc`, it exits non-zero and prints the
+required version, the version it detected, and a hint to run `nvm use`.
+
 ## Run it locally
 
 ```bash

@@ -10,12 +10,50 @@
 # Playwright suite is added, its specs live in e2e/ and `npm run test:unit`
 # must be kept from picking them up - see the "Git hooks" section of README.md.
 #
+# Docs-only shortcut: when every file changed against the upstream branch is a
+# Markdown file (*.md) or lives under docs/, the typecheck and unit tests are
+# skipped - documentation cannot affect them. Any other change (code, config,
+# scripts) runs the full gate as before.
+#
 # Pass branch names as arguments to pre-push to push only some refs; the checks
 # below do not care which refs are going up, so we deliberately ignore them.
 
 . "$(dirname "$0")/_lib.sh"
 
 synapse_bypass_guard "pre-push"
+
+# Collect the files changed against the upstream branch. If there is no
+# upstream (e.g. a brand-new branch) or the diff fails, fall back to running
+# the full checks rather than silently skipping them.
+changed_files=""
+if changed_files=$(git diff --name-only @{u}..HEAD 2>/dev/null); then
+  :
+else
+  changed_files=""
+fi
+
+docs_only=0
+if [ -n "$changed_files" ]; then
+  docs_only=1
+  while IFS= read -r path; do
+    [ -z "$path" ] && continue
+    case "$path" in
+      *.md|docs/*)
+        ;;
+      *)
+        docs_only=0
+        break
+        ;;
+    esac
+  done <<EOF
+$changed_files
+EOF
+fi
+
+if [ "$docs_only" -eq 1 ]; then
+  echo "pre-push: only documentation changed; skipping typecheck and unit tests."
+  exit 0
+fi
 
 if [ "$#" -gt 0 ]; then
   echo "pre-push: typechecking and running unit tests before pushing $# ref(s)."
