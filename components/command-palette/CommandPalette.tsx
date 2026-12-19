@@ -28,6 +28,7 @@ function isEditable(target: EventTarget | null) {
 export function CommandPalette({ open, onOpen, onClose, commands }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -36,7 +37,7 @@ export function CommandPalette({ open, onOpen, onClose, commands }: CommandPalet
 
   // Stable so the focus trap does not re-run (and re-focus) on every parent render.
   const handleEscape = useCallback(() => onCloseRef.current(), []);
-  useFocusTrap(dialogRef, { enabled: open, onEscape: handleEscape });
+  useFocusTrap(dialogRef, { enabled: open, onEscape: handleEscape, initialFocusRef: inputRef });
 
   useEffect(() => {
     if (open) return;
@@ -123,6 +124,7 @@ export function CommandPalette({ open, onOpen, onClose, commands }: CommandPalet
           }}
         >
           <input
+            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Type a command…"

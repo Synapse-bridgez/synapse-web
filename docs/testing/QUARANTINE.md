@@ -166,6 +166,86 @@ flaky observations and ≥ 10 % flake rate). Run `npm run test:flake-history --
    new PR — there is no silent extension. See the previous section for the
    exact CI output you will see.
 
+## Entry schema
+
+This section documents the on-disk format of the two JSON files the quarantine
+process reads. Both are plain JSON and are validated when read; a malformed
+file exits with code `2` (see [Commands](#commands)).
+
+### `docs/testing/quarantine.json`
+
+A JSON array of quarantine entries. Every field is required and every entry
+must be an object; an entry missing any field is rejected when the file is
+read.
+
+| Field       | Type    | Required | Meaning and allowed values                                                                                                                               |
+| ----------- | ------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | string  | yes      | The full Vitest test id, exactly as printed by `flake-history --enforce`: `<file path> :: <describe block> > <it block>`. Must match a test in the history. |
+| `owner`     | string  | yes      | GitHub handle of the person accountable for the fix, e.g. `"@someone"`.                                                                                  |
+| `issue`     | integer | yes      | Tracking issue number, as a bare integer with no `#` prefix, e.g. `173`.                                                                                 |
+| `addedAt`   | string  | yes      | ISO 8601 UTC timestamp of when the entry was added, e.g. `"2026-09-28T00:00:00.000Z"`.                                                                   |
+| `expiresAt` | string  | yes      | ISO 8601 UTC timestamp after which the entry no longer covers the test. Must be in the future at review time; at most 30 days after `addedAt` by convention. |
+| `note`      | string  | yes      | One sentence naming the environmental cause and what the fix requires.                                                                                  |
+
+Minimal valid entry:
+
+```json
+{
+  "id": "components/ui/Badge.test.tsx :: Badge > renders the label",
+  "owner": "@someone",
+  "issue": 173,
+  "addedAt": "2026-09-28T00:00:00.000Z",
+  "expiresAt": "2026-10-28T00:00:00.000Z",
+  "note": "Badge reads a CSS media query; jsdom has no layout. Needs a jsdom matchMedia mock — tracked in #173."
+}
+```
+
+**Adding an entry:** append the object to the array in
+`docs/testing/quarantine.json` (see [Adding a test to quarantine](#adding-a-test-to-quarantine)
+for the review process). **Removing an entry:** delete the object from the
+array once the underlying fix has landed and the test is stable; the history
+in `flake-history.json` keeps the test's past observations either way.
+
+### `docs/testing/flake-history.json`
+
+Written by `npm run test:flake-history` (and by the nightly
+`.github/workflows/flake-history.yml` job, which opens a PR with the update).
+It is the input to flake-rate calculation and chronic-offender detection: the
+rate is the number of `1`s in a test's `window` divided by the window length,
+and a test becomes a chronic offender at ≥ 5 flaky observations and ≥ 10 %
+rate. It is also what `--enforce` checks quarantine entries against.
+
+Top-level object:
+
+| Field        | Type    | Meaning and allowed values                                                                                     |
+| ------------ | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `version`    | integer | Schema version of the file. Currently `1`.                                                                     |
+| `windowRuns` | integer | Maximum number of observations kept per test. Currently `30`; older observations are dropped from the window. |
+| `updatedAt`  | string  | ISO 8601 UTC timestamp of the last fold-in.                                                                    |
+| `runs`       | array   | Bounded list of recent run summaries, newest last.                                                             |
+| `tests`      | object  | Map keyed by full test id (the same string used for `id` in `quarantine.json`).                                |
+
+Each element of `runs`:
+
+| Field    | Type    | Meaning and allowed values                                                       |
+| -------- | ------- | -------------------------------------------------------------------------------- |
+| `at`     | string  | ISO 8601 UTC timestamp of the run.                                               |
+| `commit` | string  | Git commit SHA the run was executed against.                                     |
+| `tests`  | integer | Total number of tests observed in the run.                                       |
+| `flaky`  | integer | Number of tests that were flaky in the run.                                      |
+| `failed` | integer | Number of tests that failed after all retries in the run.                        |
+
+Each value in the `tests` map:
+
+| Field             | Type    | Meaning and allowed values                                                                                     |
+| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `file`            | string  | Path of the test file, e.g. `"components/ui/Badge.test.tsx"`.                                                  |
+| `window`          | string  | Bounded observation window, one character per run, oldest first, at most `windowRuns` characters. Alphabet: `0` passed first time, `1` flaky, `2` failed. Skipped tests add no character. |
+| `lastSeenAt`      | string  | ISO 8601 UTC timestamp of the most recent observation.                                                         |
+| `lastFlakyAt`     | string  | ISO 8601 UTC timestamp of the most recent `1` observation, or `null` if the test has never been flaky.         |
+| `lastFlakyCommit` | string  | Commit SHA of the most recent `1` observation, or `null` if the test has never been flaky.                     |
+| `lastFailedAt`    | string  | ISO 8601 UTC timestamp of the most recent `2` observation, or `null` if the test has never failed.             |
+
 ## Choosing between fixing and quarantining
 
 Quarantine the test when the flake is a _known, bounded_ environment limitation —
