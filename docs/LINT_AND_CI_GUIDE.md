@@ -8,6 +8,19 @@ and how to reproduce CI locally before opening a pull request.
 Lint is enforced in CI and can be run locally with the project's lint script.
 Run it before committing to catch the same problems CI will.
 
+`test-fixtures/**` is excluded from the default `npm run lint` run (see the
+`ignores` entry in `eslint.config.mjs`). The fixture at
+`test-fixtures/lint-regression-fixture.ts` intentionally contains lint
+violations, so a clean checkout should lint cleanly without it. To exercise the
+regression coverage, run the dedicated check against the fixture explicitly:
+
+```bash
+npx eslint --no-ignore test-fixtures/lint-regression-fixture.ts
+```
+
+This is expected to report the fixture's intentional violations; the default
+lint run should not.
+
 ## GitHub workflows
 
 The workflows under `.github/workflows/` run lint, tests, and other checks on
