@@ -9,9 +9,8 @@ to avoid re-inventing fixture setup in every test file.
 import {
   buildMockTx,
   buildMockEvent,
-  buildMockSorobanContext,
   withMockSorobanProvider,
-} from "./test-utils";
+} from "@/lib/soroban/test-utils";
 
 // Transactions
 const tx = buildMockTx({ ledger: 42, successful: false });
@@ -19,13 +18,9 @@ const tx = buildMockTx({ ledger: 42, successful: false });
 // Events
 const event = buildMockEvent({ topic: ["mint"] });
 
-// Provider context
-const ctx = buildMockSorobanContext({ network: "PUBLIC" });
-
-// Scoped provider usage
-withMockSorobanProvider({ address: "G..." }, (ctx) => {
-  expect(ctx.address).toBe("G...");
-});
+// Scoped provider usage — returns the mock context object
+const ctx = withMockSorobanProvider({ address: "G..." });
+expect(ctx.address).toBe("G...");
 ```
 
 ## Exports
@@ -34,7 +29,6 @@ withMockSorobanProvider({ address: "G..." }, (ctx) => {
 
 - `buildMockTx`
 - `buildMockEvent`
-- `buildMockSorobanContext`
 - `withMockSorobanProvider`
 
 ## Keeping mocks in sync with `lib/types.ts`

@@ -41,6 +41,33 @@ import { ShellTabButton } from "@/components/shell/ShellTabButton";
 
 export type { Tab };
 
+// Lazy-load the QR connect modal so its QR rendering code is not pulled into
+// the initial wallet shell bundle; it is only needed after the user clicks connect.
+const QrConnectModal = dynamic(() => import("./wallet/QrConnectModal"), {
+  ssr: false,
+  loading: () => (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.8)",
+        zIndex: 300,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: MONO,
+        fontSize: 11,
+        color: DIM,
+        letterSpacing: "0.1em",
+      }}
+    >
+      LOADING QR CONNECT…
+    </div>
+  ),
+});
+
 /** Viewport width (px) below which the header and tab bar switch to the mobile layout. */
 const MOBILE_MAX = 768;
 

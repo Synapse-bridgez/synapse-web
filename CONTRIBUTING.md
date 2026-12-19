@@ -67,6 +67,13 @@ Use lowercase words separated by hyphens, and keep the description short but spe
 
 The commit message format is enforced by `release.config.js` and the hooks in `.husky/`. Commits that do not match are rejected, so please follow it exactly:
 
+The Git hooks are split so that commits stay fast:
+
+- **pre-commit** runs only the fast checks — lint (via `lint-staged`) and typecheck. It does not run the full test suite.
+- **pre-push** runs the full unit test suite plus typecheck before your branch is pushed.
+
+If you need to bypass a hook in an emergency, use `--no-verify`, but please make sure the checks pass before opening a PR.
+
 ```
 <type>(<scope>): <subject>
 ```
@@ -111,7 +118,7 @@ If the README's instructions are unclear or out of date, that is a great documen
 
 - Every bug fix should include a regression test.
 - Every new feature should include tests for the happy path and the important edge cases.
-- Run the test suite locally before opening a PR (see the scripts in `package.json`).
+- Run the test suite locally before opening a PR (see the scripts in `package.json`). The full test suite also runs automatically in the `pre-push` hook, while `pre-commit` only runs lint and typecheck.
 - Keep or improve existing coverage; do not merge changes that reduce coverage without a clear justification in the PR description.
 - If a change is genuinely untestable, explain why in the PR.
 

@@ -62,4 +62,24 @@ Only skip when you have a deliberate reason (e.g. a draft push you intend to fix
 
 ### pre-commit hook
 
-`.husky/pre-commit` runs lint-staged on changed files before each commit. See `package.json`'s `lint-staged` config for the per-extension rules.
+`.husky/pre-commit` runs before every commit and is kept fast so it does not slow down normal work. It executes:
+
+1. **lint-staged** — Prettier and `eslint --fix` on staged files only. See `package.json`'s `lint-staged` config for the per-extension rules.
+2. **`npm run typecheck`** — a fast typecheck so type errors are caught before the commit is created.
+
+The full unit test suite is **not** run on commit; it runs in the pre-push hook instead.
+
+**Run the same checks manually** (before committing, or to debug a failure):
+
+```bash
+npx lint-staged    # Prettier + ESLint --fix on staged files
+npm run typecheck  # equivalent to: npx tsc --noEmit
+```
+
+**Skipping the hook** (not recommended for normal work):
+
+```bash
+git commit --no-verify
+```
+
+Only skip when you have a deliberate reason; CI runs the same checks and will catch regressions regardless.

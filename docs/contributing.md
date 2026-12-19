@@ -20,8 +20,15 @@ npx tsc --noEmit
 npm run build
 ```
 
-A pre-commit hook runs Prettier over staged files via `lint-staged`, so
-formatting problems rarely reach review.
+Hooks are split so commits stay fast while pushes stay honest:
+
+- **pre-commit** runs `lint-staged` (Prettier over staged files) plus the fast
+  lint and typecheck steps, so formatting and type errors rarely reach review.
+- **pre-push** runs the full unit test suite (`npm run test`) and typecheck, so
+  a broken suite is caught before it leaves your machine.
+
+Both hooks source `.husky/_lib.sh` for consistent behaviour. See
+[`docs/LINT_AND_CI_GUIDE.md`](./LINT_AND_CI_GUIDE.md) for the full hook setup.
 
 ## Tests
 
