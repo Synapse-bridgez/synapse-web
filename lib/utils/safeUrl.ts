@@ -31,6 +31,12 @@ export function isSafeHttpUrl(value: unknown): value is string {
     return false;
   }
 
+  // Reject protocol-relative URLs (e.g. `//evil.example`): they inherit the
+  // current page's scheme and are not explicitly http(s).
+  if (trimmed.startsWith("//")) {
+    return false;
+  }
+
   let parsed: URL;
   try {
     parsed = new URL(trimmed);

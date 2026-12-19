@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import type { RollupResult } from '../../lib/analytics/rollup';
+import { rollupEvents, type RollupResult } from '../../lib/analytics/rollup';
 
 type StageDurationChartProps = {
-  rollup: RollupResult;
+  events: Parameters<typeof rollupEvents>[0];
 };
 
-export function StageDurationChart({ rollup }: StageDurationChartProps) {
+export function StageDurationChart({ events }: StageDurationChartProps) {
+  const rollup: RollupResult = useMemo(() => rollupEvents(events), [events]);
   const stages = useMemo(() => rollup.stageDurations, [rollup]);
 
   if (stages.length === 0) {
