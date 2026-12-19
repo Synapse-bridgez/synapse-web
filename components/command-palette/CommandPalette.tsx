@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BG2, BG3, BORDER, DIM, MONO } from "@/lib/constants";
 import { useFocusTrap } from "@/components/ui/useFocusTrap";
@@ -54,12 +54,27 @@ export function CommandPalette({ open, onOpen, onClose, commands }: CommandPalet
     if (!open) setQuery("");
   }, [open]);
 
-  if (!open) return null;
+  // Precompute lowercased search haystacks once per command list so filtering
+  // on each open only does substring checks against a cached static list.
+  const searchable = useMemo(
+    () =>
+      commands.map((c) => ({
+        command: c,
+        haystack: [c.label, ...c.keywords].map((s) => s.toLowerCase()),
+      })),
+    [commands]
+  );
 
   const needle = query.trim().toLowerCase();
-  const matches = commands.filter((c) =>
-    [c.label, ...c.keywords].some((s) => s.toLowerCase().includes(needle))
+  const matches = useMemo(
+    () =>
+      searchable
+        .filter(({ haystack }) => haystack.some((s) => s.includes(needle)))
+        .map(({ command }) => command),
+    [searchable, needle]
   );
+
+  if (!open) return null;
 
   const run = (command: Command) => {
     onClose();

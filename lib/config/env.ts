@@ -223,7 +223,7 @@ export function loadConfig(raw: RawEnv, isProduction: boolean): ConfigResult {
   const missingForProduction: MissingKey[] = [];
   if (isProduction) {
     for (const key of PRODUCTION_REQUIRED_KEYS) {
-      if (!env[key]) {
+      if (!isSet(env[key])) {
         missingForProduction.push(key);
         errors.push(formatIssue(key, "is required in production"));
       }
