@@ -49,21 +49,34 @@ function persist(entries: AddressBookEntry[]): void {
   }
 }
 
+export type SaveAddressResult =
+  | { ok: true; entries: AddressBookEntry[] }
+  | { ok: false; error: string };
+
 /**
  * Add or update an entry. Addresses are unique; saving an existing address
- * updates its label. Throws a descriptive Error for an invalid address or label.
+ * updates its label. Returns a typed result instead of throwing so callers
+ * can surface validation errors in the UI.
  */
 export function saveAddress(
   entries: AddressBookEntry[],
   entry: AddressBookEntry
-): AddressBookEntry[] {
-  const address = entry.address.trim();
+): SaveAddressResult {
+  const address = typeof entry.address === "string" ? entry.address.trim() : "";
   if (!isValidAddress(address)) {
-    throw new Error("Invalid Stellar address (checksum failed)");
+    return { ok: false, error: "Invalid Stellar address (checksum failed)" };
   }
-  const parsedLabel = labelSchema.safeParse(entry.label);
+
+  const rawLabel = typeof entry.label === "string" ? entry.label.trim() : "";
+  if (!rawLabel) {
+    return { ok: false, error: "Label cannot be empty" };
+  }
+  const parsedLabel = labelSchema.safeParse(rawLabel);
   if (!parsedLabel.success) {
-    throw new Error(parsedLabel.error.issues[0]?.message ?? "Invalid label");
+    return {
+      ok: false,
+      error: parsedLabel.error.issues[0]?.message ?? "Invalid label",
+    };
   }
   const label = parsedLabel.data;
 
@@ -71,7 +84,7 @@ export function saveAddress(
   next.push({ address, label });
   next.sort((a, b) => a.label.localeCompare(b.label));
   persist(next);
-  return next;
+  return { ok: true, entries: next };
 }
 
 /** Remove an entry by address. */

@@ -160,6 +160,9 @@ export interface MergeableTransaction {
 /**
  * Merge two transaction lists, preferring the freshest copy of each
  * transaction (by id) while preserving the order of the incoming list.
+ *
+ * Duplicate ids are collapsed: an `incoming` (live) entry always wins over an
+ * `existing` (cached) entry. Neither input array is mutated.
  */
 export function mergeTransactions<T extends MergeableTransaction>(
   existing: T[],
@@ -167,7 +170,7 @@ export function mergeTransactions<T extends MergeableTransaction>(
 ): T[] {
   const byId = new Map<string, T>();
   for (const tx of existing) {
-    byId.set(tx.id, tx);
+    if (!byId.has(tx.id)) byId.set(tx.id, tx);
   }
   for (const tx of incoming) {
     byId.set(tx.id, tx);
@@ -208,29 +211,40 @@ export function compareForTimestampMerge(a: TimestampMergeable, b: TimestampMerg
  * descending.
  *
  * Each item is tagged with its source (cached items default to `cached`, live
- * items to `live`). When the same id appears more than once, the copy that
- * sorts first under {@link compareForTimestampMerge} is kept — so a live event
- * wins over a cached one at the same timestamp, and the higher ledger wins
- * between two live events. Items without an id are all kept.
+ * items to `live`). When the same id appears in both lists, the live record is
+ * always kept regardless of timestamp; between two live records (or two cached
+ * records) the copy that sorts first under {@link compareForTimestampMerge} is
+ * kept. Items without an id are all kept. Input arrays are never mutated.
  */
 export function mergeLiveAndCached<T extends TimestampMergeable>(cached: T[], live: T[]): T[] {
-  const tagged: T[] = [
-    ...cached.map((tx) => ({ ...tx, source: tx.source ?? "cached" }) as T),
-    ...live.map((tx) => ({ ...tx, source: tx.source ?? "live" }) as T),
-  ];
+  const taggedCached: T[] = cached.map((tx) => ({ ...tx, source: tx.source ?? "cached" }) as T);
+  const taggedLive: T[] = live.map((tx) => ({ ...tx, source: tx.source ?? "live" }) as T);
 
   const byId = new Map<string, T>();
   const withoutId: T[] = [];
-  for (const item of tagged) {
+
+  const add = (item: T, isLive: boolean) => {
     if (item.id === undefined || item.id === "") {
       withoutId.push(item);
-      continue;
+      return;
     }
     const prev = byId.get(item.id);
-    if (!prev || compareForTimestampMerge(item, prev) < 0) {
+    if (!prev) {
+      byId.set(item.id, item);
+      return;
+    }
+    const prevIsLive = prev.source === "live";
+    if (isLive && !prevIsLive) {
+      byId.set(item.id, item);
+      return;
+    }
+    if (isLive === prevIsLive && compareForTimestampMerge(item, prev) < 0) {
       byId.set(item.id, item);
     }
-  }
+  };
+
+  for (const item of taggedCached) add(item, item.source === "live");
+  for (const item of taggedLive) add(item, true);
 
   return [...byId.values(), ...withoutId].sort(compareForTimestampMerge);
 }

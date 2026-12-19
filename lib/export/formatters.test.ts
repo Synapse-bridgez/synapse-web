@@ -79,6 +79,54 @@ describe("toCsv", () => {
     expect(csv).toContain('"a,b,c"');
   });
 
+  it("escapes memo fields with embedded double quotes", () => {
+    const csv = toCsv([makeTx({ memo: 'say "hi"' })]);
+    expect(csv).toContain('"say ""hi"""');
+  });
+
+  it("escapes memo fields with newlines and carriage returns", () => {
+    const csv = toCsv([makeTx({ memo: "line1\nline2" })]);
+    expect(csv).toContain('"line1\nline2"');
+
+    const csvCr = toCsv([makeTx({ memo: "a\rb" })]);
+    expect(csvCr).toContain('"a\rb"');
+  });
+
+  it("escapes all string fields, not just memo", () => {
+    const csv = toCsv([
+      makeTx({
+        id: 'id,"quoted"',
+        asset: "US,DC",
+        status: "COMP\nLETED",
+        from: 'G"ADDR1',
+        to: "GADDR2\nXXX",
+      }),
+    ]);
+    expect(csv).toContain('"id,""quoted"""');
+    expect(csv).toContain('"US,DC"');
+    expect(csv).toContain('"COMP\nLETED"');
+    expect(csv).toContain('"G""ADDR1"');
+    expect(csv).toContain('"GADDR2\nXXX"');
+  });
+
+  it("keeps numeric fields unquoted", () => {
+    const csv = toCsv([makeTx({ amount: 10.5, retries: 2 })]);
+    const dataRow = csv.split("\n")[1];
+    const fields = dataRow.split(",");
+    expect(fields).toContain("10.5");
+    expect(fields).toContain("2");
+    expect(dataRow).not.toContain('"10.5"');
+    expect(dataRow).not.toContain('"2"');
+  });
+
+  it("keeps headers and column order unchanged", () => {
+    const csv = toCsv([makeTx()]);
+    const header = csv.split("\n")[0];
+    expect(header).toBe(
+      "id,asset,amount,status,timestamp,from,to,memo,callback_url,retries,created_at"
+    );
+  });
+
   it("escapes callback_url with special chars", () => {
     const csv = toCsv([makeTx({ callback_url: 'https://x.com/cb?a=1&b="2"' })]);
     expect(csv).toContain('""2""');

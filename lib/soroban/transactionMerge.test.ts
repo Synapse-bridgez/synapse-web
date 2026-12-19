@@ -301,4 +301,61 @@ describe("mergeLiveAndCached", () => {
       compareForTimestampMerge({ timestamp: 1000, ledger: 11 }, { timestamp: 1000, ledger: 10 })
     ).toBeLessThan(0);
   });
+
+  it("prefers the live record over a cached record with the same id, even if the cached one is newer", () => {
+    const cached: Item = { id: "tx-1", timestamp: 5000, source: "cached" };
+    const live: Item = { id: "tx-1", timestamp: 1000, source: "live" };
+    const merged = mergeLiveAndCached([cached], [live]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.source).toBe("live");
+    expect(merged[0]!.timestamp).toBe(1000);
+  });
+
+  it("removes duplicate ids so counts are not inflated", () => {
+    const cached: Item[] = [
+      { id: "tx-1", timestamp: 1000, source: "cached" },
+      { id: "tx-2", timestamp: 2000, source: "cached" },
+      { id: "tx-3", timestamp: 3000, source: "cached" },
+    ];
+    const live: Item[] = [
+      { id: "tx-2", timestamp: 2000, source: "live" },
+      { id: "tx-4", timestamp: 4000, source: "live" },
+    ];
+    const merged = mergeLiveAndCached(cached, live);
+    expect(merged).toHaveLength(4);
+    expect(new Set(merged.map((m) => m.id)).size).toBe(merged.length);
+    expect(merged.find((m) => m.id === "tx-2")!.source).toBe("live");
+  });
+
+  it("keeps the merged result sorted by timestamp descending after deduplication", () => {
+    const cached: Item[] = [
+      { id: "tx-1", timestamp: 1000, source: "cached" },
+      { id: "tx-3", timestamp: 3000, source: "cached" },
+    ];
+    const live: Item[] = [
+      { id: "tx-1", timestamp: 1000, source: "live" },
+      { id: "tx-2", timestamp: 2000, source: "live" },
+    ];
+    const merged = mergeLiveAndCached(cached, live);
+    expect(merged.map((m) => m.id)).toEqual(["tx-3", "tx-2", "tx-1"]);
+    expect(merged.map((m) => m.timestamp)).toEqual([3000, 2000, 1000]);
+  });
+
+  it("does not mutate the input arrays", () => {
+    const cached: Item[] = [
+      { id: "tx-1", timestamp: 1000, source: "cached" },
+      { id: "tx-2", timestamp: 2000, source: "cached" },
+    ];
+    const live: Item[] = [
+      { id: "tx-1", timestamp: 1000, source: "live" },
+      { id: "tx-3", timestamp: 3000, source: "live" },
+    ];
+    const cachedSnapshot = cached.map((item) => ({ ...item }));
+    const liveSnapshot = live.map((item) => ({ ...item }));
+
+    mergeLiveAndCached(cached, live);
+
+    expect(cached).toEqual(cachedSnapshot);
+    expect(live).toEqual(liveSnapshot);
+  });
 });
