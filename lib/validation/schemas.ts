@@ -85,7 +85,11 @@ export function numericParamSchema(min: number, max: number) {
     .transform((v) => (typeof v === "string" ? v.trim() : v))
     .refine((v) => v !== "", "Value is required")
     .refine((v) => Number.isFinite(Number(v)), "Must be a finite number (NaN and Infinity are not allowed)")
-    .refine((v) => Number(v) >= min && Number(v) <= max, `Must be between ${min} and ${max}`);
+    .refine((v) => Number(v) >= min && Number(v) <= max, `Must be between ${min} and ${max}`)
+    .refine(
+      (v) => min < 0 || Number(v) >= 0,
+      "Negative values are not allowed for unsigned numeric types"
+    );
 }
 
 /** Inferred type for a numeric parameter value. */

@@ -172,7 +172,8 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
   // click. Without this, disabling `tab.admin` from the flag console would
   // blank the content area for anyone currently looking at it.
   const shownTabs = visibleTabs(TABS, isFlagEnabled);
-  const tab: Tab = resolveActiveTab(TABS, selectedTab, isFlagEnabled) ?? DEFAULT_TAB;
+  const resolvedTab = resolveActiveTab(TABS, selectedTab, isFlagEnabled);
+  const tab: Tab = isTab(resolvedTab) ? resolvedTab : DEFAULT_TAB;
   const connected = address !== null;
   const canSwitch = connected && accounts.length > 1;
   const { toast } = useToast();
