@@ -182,14 +182,15 @@ function main() {
   const nvmrcContents = existsSync(nvmrcPath) ? readFileSync(nvmrcPath, "utf8") : "";
   const expectedNode = stripV(nvmrcContents) || pinned.node;
 
+  const detectedNode = stripV(process.version) || "(unknown)";
   const checks = [
     checkPinned({
       label: "node",
       pinned: pinned.node,
       actual: process.version,
       hint:
-        `Expected Node ${expectedNode} (from .nvmrc); running ${stripV(process.version) || "(unknown)"}. ` +
-        `Local: install the pinned Node and re-run \`nvm use\`.`,
+        `Required Node ${expectedNode} (from .nvmrc); detected ${detectedNode}. ` +
+        `Run \`nvm use\` to switch.`,
     }),
     checkPinned({ label: "npm", pinned: pinned.npm, actual: readNpmVersion() }),
   ];
@@ -225,8 +226,8 @@ function main() {
   }
   process.stderr.write(
     `${lines.join("\n")}\n\n` +
-      `Toolchain mismatch: expected Node ${expectedNode} (see .nvmrc), running ${stripV(process.version) || "(unknown)"}.\n` +
-      `Run \`nvm install && nvm use\` (reads .nvmrc) and try again.\n`
+      `Toolchain mismatch: required Node ${expectedNode} (from .nvmrc), detected ${detectedNode}.\n` +
+      `Run \`nvm use\` to switch to the required version.\n`
   );
   process.exitCode = 1;
 }

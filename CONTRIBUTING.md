@@ -122,6 +122,8 @@ If the README's instructions are unclear or out of date, that is a great documen
 - Keep or improve existing coverage; do not merge changes that reduce coverage without a clear justification in the PR description.
 - If a change is genuinely untestable, explain why in the PR.
 
+> **Docs-only shortcut:** The pre-push hook (`.husky/pre-push`) skips the full test suite when every changed file is a Markdown file (`*.md`) or lives under `docs/`. Any push that touches code, config, or scripts still runs the full suite, so run the tests locally before pushing those changes.
+
 ## Claiming & Working a Drips Wave Issue
 
 This project participates in Drips Waves. To work on a Wave issue:

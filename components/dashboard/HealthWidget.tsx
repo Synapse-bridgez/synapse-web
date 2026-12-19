@@ -82,6 +82,8 @@ export default function HealthWidget({
 }: HealthWidgetProps) {
   const status = useSorobanStatus();
 
+  const errorDetail = status.errorDetail;
+
   const { state, rpcReachable, latencyMs, lastEventAt } = useMemo(() => {
     const reachable = status.status === "connected";
     const latency = status.health.latencyMs ?? null;
@@ -137,6 +139,17 @@ export default function HealthWidget({
           <dt className="text-xs text-muted-foreground">Last processed event</dt>
           <dd className="font-medium text-foreground">{formatSince(lastEventAt)}</dd>
         </div>
+        {errorDetail ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-muted-foreground">Error detail</dt>
+            <dd className={`font-medium break-words ${styles.text}`}>
+              {errorDetail.message}
+              {errorDetail.code !== undefined && errorDetail.code !== null ? (
+                <span className="ml-1 text-xs text-muted-foreground">({errorDetail.code})</span>
+              ) : null}
+            </dd>
+          </div>
+        ) : null}
       </dl>
     </section>
   );
