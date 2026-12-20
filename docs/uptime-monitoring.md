@@ -11,7 +11,8 @@ depends on is reachable. This is the synthetic check for those two things.
 ## What is checked, and why the two are separate
 
 `GET /api/health` performs a real `getHealth` call to the configured Soroban
-endpoint and reports two independent states. On a healthy probe:
+endpoint and reports two independent states. On a healthy probe it responds
+with `200`:
 
 ```json
 {
@@ -26,7 +27,8 @@ endpoint and reports two independent states. On a healthy probe:
 ```
 
 `rpc.error` is present only when `rpc.reachable` is `false`, so a monitor
-asserting on the healthy shape should not require it. When the RPC is down:
+asserting on the healthy shape should not require it. When the RPC probe fails
+the route responds with `503` and a body naming the failing dependency:
 
 ```json
 {
@@ -63,12 +65,14 @@ precisely the outage this exists to catch.
 
 | Code  | When                                                                   |
 | ----- | ---------------------------------------------------------------------- |
-| `200` | the route ran, whether the RPC was reachable or not — read `status` and `rpc.reachable` for the detail |
+| `200` | the route ran and the RPC probe passed — `status: "ok"`, `rpc.reachable: true` |
+| `503` | the route ran but the RPC probe failed or timed out — `status: "degraded"`, `rpc.reachable: false`, and `rpc.error` naming the failing dependency |
 | `5xx` | the route did not run: the deployment is down, or the handler itself threw. There is no JSON body to read in this case |
 
 There is no 4xx: the route takes no input. A monitor should treat "not 200" as
-the app being down and `rpc.reachable: false` as the provider being down, which
-is what the alerting rules below do.
+a failure and read the JSON body's `rpc.reachable` / `rpc.error` to tell an app
+outage apart from an RPC provider outage, which is what the alerting rules below
+do.
 
 ## Scheduled check
 
@@ -113,8 +117,9 @@ Configure the service of your choice against:
 
 - **URL:** `https://<deployment>/api/health`
 - **Interval:** 5 minutes
-- **Alert when:** HTTP status is not 200 (the app or the RPC provider is down;
-  the JSON body's `rpc.reachable` says which)
+- **Alert when:** HTTP status is not 200 (a `503` means the RPC provider is
+  down; the JSON body's `rpc.reachable` and `rpc.error` name the failing
+  dependency, and any other non-200 means the app itself is down)
 - **Alert after:** 2 consecutive failures, to sit alongside the workflow's 3
 
 UptimeRobot, BetterStack, and Checkly all support a JSON body assertion of this

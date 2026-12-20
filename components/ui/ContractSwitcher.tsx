@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { selectContract } from "../../lib/soroban/contractSelection";
 import { enqueueToast } from "../../lib/toast/toastQueue";
+import { useMemo } from "react";
+import { resolveSelectedContract } from "../../lib/soroban/contractSelection";
 
 export interface ContractOption {
   id: string;
@@ -21,7 +23,7 @@ export function ContractSwitcher({
   onSelect,
 }: ContractSwitcherProps) {
   const selection = useMemo(
-    () => selectContract(storedId, contracts),
+    () => resolveSelectedContract(storedId, contracts),
     [storedId, contracts],
   );
 

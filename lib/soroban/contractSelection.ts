@@ -17,7 +17,7 @@ export interface SelectableContract {
  *   selecting a different contract.
  * - `none`: no stored id at all; falling back to the first contract is fine.
  */
-export function selectContract<T extends SelectableContract>(
+export function resolveSelectedContractFromStoredId<T extends SelectableContract>(
   storedId: string | null | undefined,
   contracts: readonly T[],
 ): ContractSelectionResult<T> {
@@ -33,7 +33,7 @@ export function selectContract<T extends SelectableContract>(
   return { status: "missing", storedId };
 }
 
-export function resolveContractSelection(
+export function resolveContractSelectionFromFetchedList(
   contracts: DeployedContract[],
   storedId: string | undefined,
 ): ContractSelectionResult {

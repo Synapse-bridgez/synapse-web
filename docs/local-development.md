@@ -34,11 +34,29 @@ regenerated lockfile from a different npm causes noisy diffs and CI failures.
 ```bash
 nvm use            # reads .nvmrc
 npm install
+cp .env.example .env.local   # then fill in the required values
 npm run dev
 ```
 
 If you are not using nvm, any Node 20.x works, but nvm is what keeps CI and your
 machine identical.
+
+### Required environment variables
+
+`npm run dev` validates the environment at startup and **fails fast** if a
+required variable is missing or still holds a placeholder value copied from an
+example file. The error names the offending key and the example file it came
+from, for example:
+
+```
+Missing required environment variable: SOROBAN_RPC_URL
+(see .env.example)
+```
+
+Copy the relevant example file (`.env.example`, `.env.development.example`,
+`.env.staging.example` or `.env.production.example`) to `.env.local` and replace
+every placeholder with a real value, then start the dev server again. Only
+required variables are enforced, so optional ones can stay unset.
 
 ## Container setup
 

@@ -30,7 +30,14 @@
  * prefer `appConfig` / `getAppConfig()`.
  */
 
-import { readConfig, resolveNetwork, resolveRpcUrl, type Env } from "./env";
+import { assertRequiredEnv, readConfig, resolveNetwork, resolveRpcUrl, type Env } from "./env";
+
+// Fail fast at module load: a fresh clone with placeholder values in `.env`
+// should report the offending variable (and the example file it came from)
+// immediately, rather than booting and failing later inside a Soroban call.
+// Only required variables throw, so `next build` in CI with optional vars
+// intentionally unset keeps passing.
+assertRequiredEnv();
 
 /**
  * Public API: the shape of the validated config returned by `appConfig` and

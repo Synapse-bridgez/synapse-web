@@ -85,8 +85,8 @@ export async function GET(request?: Request) {
   };
 
   return NextResponse.json(body, {
-    // 200 while the app is up even if the RPC is not: see the note above.
-    status: 200,
+    // 503 when the RPC probe fails so status-code-based monitors alert on it.
+    status: rpcResult.reachable ? 200 : 503,
     headers: NO_STORE,
   });
 }
