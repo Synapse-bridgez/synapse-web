@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef } from "react";
 import type { Transaction } from "@/lib/types";
 import { useFocusTrap } from "@/components/ui/useFocusTrap";
+import { isTerminalStatus, type TransactionStatus } from "@/lib/soroban/types";
 
 /**
  * Safe URL rendering helper.
@@ -59,7 +60,7 @@ export interface TxDetailView {
   from?: string;
   to?: string;
   value?: string;
-  status?: string;
+  status?: TransactionStatus;
   callbackUrl?: string;
   label?: string;
   toLabel?: string;
@@ -178,7 +179,20 @@ export function TxDetailModal({ open = true, onClose, tx: rawTx }: TxDetailModal
         <Field label="From" value={tx?.from} />
         <Field label="To" value={tx?.to} />
         <Field label="Value" value={tx?.value} />
-        <Field label="Status" value={tx?.status} />
+        <Field
+          label="Status"
+          value={
+            tx?.status ? (
+              <span
+                className={
+                  isTerminalStatus(tx.status) ? "tx-status tx-status-terminal" : "tx-status"
+                }
+              >
+                {tx.status}
+              </span>
+            ) : undefined
+          }
+        />
         <Field label="Label" value={tx?.label} />
         <Field label="To label" value={tx?.toLabel} />
         <Field label="Memo" value={tx?.memo} />

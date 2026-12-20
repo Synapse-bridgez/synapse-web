@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isValidStellarAddress } from "./schemas";
+import { isValidStellarAddress, stellarAddressSchema } from "./schemas";
 
 const VALID_FORMAT_BAD_CHECKSUM = "G" + "A".repeat(55);
 
@@ -43,5 +43,11 @@ describe("isValidStellarAddress", () => {
   it("does not throw on malformed input", () => {
     expect(() => isValidStellarAddress("\u0000".repeat(56))).not.toThrow();
     expect(() => isValidStellarAddress("G" + "A".repeat(54) + "\n")).not.toThrow();
+  });
+
+  it("rejects over-long G-prefixed strings", () => {
+    const overLong = "G" + "A".repeat(1000);
+    expect(isValidStellarAddress(overLong)).toBe(false);
+    expect(stellarAddressSchema.safeParse(overLong).success).toBe(false);
   });
 });

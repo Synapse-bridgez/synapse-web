@@ -1,4 +1,6 @@
-import type { Transaction, TxStatus } from "@/lib/types";
+import type { Transaction } from "@/lib/types";
+import type { TransactionStatus } from "@/lib/soroban/types";
+import { isTerminalStatus } from "@/lib/soroban/types";
 
 export interface VolumeBucket {
   label: string; // e.g. "12:00"
@@ -7,13 +9,13 @@ export interface VolumeBucket {
 }
 
 export interface StatusRatio {
-  status: TxStatus;
+  status: TransactionStatus;
   count: number;
   pct: number;
 }
 
 export interface StageDuration {
-  status: TxStatus;
+  status: TransactionStatus;
   avgMs: number;
   samples: number;
 }
@@ -110,7 +112,7 @@ function buildVolumeBuckets(txs: Transaction[], now: number): VolumeBucket[] {
  * Computes success/fail/pending/processing ratios as percentages.
  */
 function buildStatusRatios(txs: Transaction[]): StatusRatio[] {
-  const counts: Record<TxStatus, number> = {
+  const counts: Record<TransactionStatus, number> = {
     PENDING: 0,
     PROCESSING: 0,
     COMPLETED: 0,
@@ -120,7 +122,7 @@ function buildStatusRatios(txs: Transaction[]): StatusRatio[] {
     counts[tx.status] = (counts[tx.status] ?? 0) + 1;
   }
   const total = txs.length;
-  return (Object.keys(counts) as TxStatus[]).map((status) => ({
+  return (Object.keys(counts) as TransactionStatus[]).map((status) => ({
     status,
     count: counts[status],
     pct: total > 0 ? (counts[status] / total) * 100 : 0,
@@ -133,7 +135,7 @@ function buildStatusRatios(txs: Transaction[]): StatusRatio[] {
  * Grouped per status so callers can show "avg time to COMPLETED" etc.
  */
 function buildStageDurations(txs: Transaction[]): StageDuration[] {
-  const totals: Record<TxStatus, { sum: number; n: number }> = {
+  const totals: Record<TransactionStatus, { sum: number; n: number }> = {
     PENDING: { sum: 0, n: 0 },
     PROCESSING: { sum: 0, n: 0 },
     COMPLETED: { sum: 0, n: 0 },
@@ -148,7 +150,7 @@ function buildStageDurations(txs: Transaction[]): StageDuration[] {
     }
   }
 
-  return (Object.keys(totals) as TxStatus[]).map((status) => ({
+  return (Object.keys(totals) as TransactionStatus[]).map((status) => ({
     status,
     avgMs: totals[status].n > 0 ? totals[status].sum / totals[status].n : 0,
     samples: totals[status].n,
@@ -180,4 +182,12 @@ export function computeRollup(txs: Transaction[], now = Date.now()): AnalyticsRo
     totalTxs: deduped.length,
     windowLabel,
   };
+}
+
+/**
+ * Convenience predicate re-exported so analytics consumers can classify
+ * transactions without comparing raw status strings.
+ */
+export function isTerminalTransaction(tx: Transaction): boolean {
+  return isTerminalStatus(tx.status);
 }
