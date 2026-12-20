@@ -106,6 +106,8 @@ export async function probeRpcHealth(
     const aborted = controller.signal.aborted;
     const result: RpcHealthResult = {
       status: aborted ? "degraded" : "unhealthy",
+    return {
+      status: "unhealthy",
       latencyMs,
       checkedAt,
       error: aborted

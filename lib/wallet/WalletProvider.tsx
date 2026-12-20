@@ -11,6 +11,7 @@ import {
 import type { WalletError, WalletErrorKind } from "./kit";
 import { appConfig } from "@/lib/config";
 import { SigningSessionExpiredError } from "./signingQueue";
+import { syncWallet } from "./sync";
 
 /**
  * Typed set of wallet connection failure modes. Each maps to distinct,
@@ -154,6 +155,9 @@ export function classifyWalletError(err: unknown): WalletError {
   };
 }
 
+/** Lifecycle state of the wallet sync performed after a reconnect. */
+export type SyncStatus = "idle" | "syncing" | "synced" | "failed";
+
 interface WalletContextValue {
   address: string | null;
   accounts: string[];
@@ -181,6 +185,10 @@ interface WalletContextValue {
   mode: "wallet" | "watch";
   /** Starts a read-only session scoped to `address`; write actions stay disabled. */
   watchAddress: (address: string) => void;
+  /** Current state of the post-reconnect wallet sync. */
+  syncStatus: SyncStatus;
+  /** Error from the last failed sync, if any. Cleared on a successful sync. */
+  syncError: WalletError | null;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   switchAccount: (account: string) => void;
@@ -199,6 +207,8 @@ const WalletContext = createContext<WalletContextValue>({
   markSubmitted: () => {},
   mode: "wallet",
   watchAddress: () => {},
+  syncStatus: "idle",
+  syncError: null,
   connect: async () => {},
   disconnect: async () => {},
   switchAccount: () => {},
@@ -256,4 +266,174 @@ async function getPairingUri(): Promise<string | null> {
     // Module doesn't expose a pairing URI; fall through.
   }
   return null;
+}
+
+export function WalletProvider({ children }: { children: ReactNode }) {
+  const [address, setAddress] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<string[]>([]);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<WalletError | null>(null);
+  const [pairing, setPairing] = useState(false);
+  const [pairingUri, setPairingUri] = useState<string | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
+  const [lastSubmittedAt, setLastSubmittedAt] = useState<number | null>(null);
+  const [mode, setMode] = useState<"wallet" | "watch">("wallet");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [syncError, setSyncError] = useState<WalletError | null>(null);
+
+  const markSubmitted = useCallback(() => {
+    setLastSubmittedAt(Date.now());
+  }, []);
+
+  const watchAddress = useCallback((next: string) => {
+    setAddress(next);
+    setAccounts([next]);
+    setProvider(null);
+    setError(null);
+    setMode("watch");
+    setSyncStatus("idle");
+    setSyncError(null);
+  }, []);
+
+  /**
+   * Runs the post-reconnect sync. A failure is surfaced to the user by
+   * `syncWallet` (which queues an error notification) and mirrored into
+   * provider state so the UI can show the failed sync. We deliberately do not
+   * retry automatically — the user triggers a manual reconnect instead.
+   */
+  const runSync = useCallback(async (activeAddress: string) => {
+    setSyncStatus("syncing");
+    setSyncError(null);
+    try {
+      await syncWallet(activeAddress);
+      setSyncStatus("synced");
+      setSyncError(null);
+    } catch (err) {
+      const classified = classifyWalletError(err);
+      setSyncStatus("failed");
+      setSyncError(classified);
+      // Re-throw so callers (and the notification store) observe the failure
+      // rather than it being swallowed here.
+      throw err;
+    }
+  }, []);
+
+  const connect = useCallback(async () => {
+    setConnecting(true);
+    setError(null);
+    try {
+      await ensureWalletKitInitialized();
+      const result = await StellarWalletsKit.authModal();
+      const activeAddress = result?.address ?? null;
+      if (!activeAddress) {
+        throw new Error("Wallet did not return an address");
+      }
+      storeSelectedWalletId();
+      setAddress(activeAddress);
+      setProvider(StellarWalletsKit.selectedModule?.productId ?? null);
+      setMode("wallet");
+      setAccounts(await enumerateAccounts(activeAddress));
+      setPairing(false);
+      setPairingUri(null);
+
+      try {
+        await runSync(activeAddress);
+      } catch {
+        // Failure already recorded in sync state and surfaced via notification
+        // by `syncWallet`. Do not retry automatically.
+      }
+    } catch (err) {
+      setError(classifyWalletError(err));
+    } finally {
+      setConnecting(false);
+    }
+  }, [runSync]);
+
+  const disconnect = useCallback(async () => {
+    try {
+      await StellarWalletsKit.disconnect?.();
+    } catch {
+      // Best-effort disconnect; clear local state regardless.
+    }
+    clearSelectedWalletId();
+    setAddress(null);
+    setAccounts([]);
+    setProvider(null);
+    setError(null);
+    setPairing(false);
+    setPairingUri(null);
+    setMode("wallet");
+    setSyncStatus("idle");
+    setSyncError(null);
+  }, []);
+
+  const switchAccount = useCallback(
+    (account: string) => {
+      setAddress(account);
+      setSyncStatus("idle");
+      setSyncError(null);
+    },
+    [],
+  );
+
+  // Restore a previously selected wallet on mount and re-sync it.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const storedId = getStoredWalletId();
+        if (!storedId) return;
+        await ensureWalletKitInitialized();
+        const module = StellarWalletsKit.selectedModule;
+        if (!module) return;
+        if (isWalletConnectModule(module)) {
+          setPairing(true);
+          setPairingUri(await getPairingUri());
+        }
+        const { address: restored } = await StellarWalletsKit.getAddress();
+        if (cancelled || !restored) return;
+        setAddress(restored);
+        setProvider(module.productId ?? null);
+        setMode("wallet");
+        setAccounts(await enumerateAccounts(restored));
+        try {
+          await runSync(restored);
+        } catch {
+          // Failure already recorded in sync state and surfaced via notification
+          // by `syncWallet`. Do not retry automatically.
+        }
+      } catch {
+        // No restorable session; stay disconnected.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [runSync]);
+
+  return (
+    <WalletContext.Provider
+      value={{
+        address,
+        accounts,
+        connecting,
+        error,
+        pairing,
+        pairingUri,
+        provider,
+        network: appConfig.network.id,
+        lastSubmittedAt,
+        markSubmitted,
+        mode,
+        watchAddress,
+        syncStatus,
+        syncError,
+        connect,
+        disconnect,
+        switchAccount,
+      }}
+    >
+      {children}
+    </WalletContext.Provider>
+  );
 }

@@ -1,3 +1,5 @@
+import { useNotificationStore } from "@/lib/notifications/NotificationStore";
+
 export type WalletSyncMessage =
   | { type: "CONNECTED"; address: string; walletId?: string }
   | { type: "DISCONNECTED" }
@@ -83,4 +85,26 @@ export function subscribeWalletSync(onMessage: (message: WalletSyncMessage) => v
     }
     window.removeEventListener("storage", handleStorageEvent);
   };
+}
+
+/**
+ * Runs a reconnect sync. On failure, surfaces the error through the
+ * notification store and returns the error so callers can update state.
+ * Does not retry automatically; the user can trigger a manual reconnect.
+ */
+export async function runReconnectSync(
+  syncFn: () => Promise<void>,
+): Promise<Error | null> {
+  try {
+    await syncFn();
+    return null;
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    useNotificationStore.getState().addNotification({
+      type: "error",
+      title: "Wallet sync failed",
+      message: error.message || "Unable to sync wallet after reconnect. Please try reconnecting manually.",
+    });
+    return error;
+  }
 }

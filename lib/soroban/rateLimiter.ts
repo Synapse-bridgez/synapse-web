@@ -53,7 +53,7 @@ export class RpcRateLimiter {
   private readonly capacity: number;
   private readonly intervalMs: number;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private queue: Array<() => void> = [];
+  private queue: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
   private total = 0;
   private throttled = 0;
   private warnedThisWindow = false;
@@ -80,7 +80,7 @@ export class RpcRateLimiter {
       );
       const pending = this.queue;
       this.queue = [];
-      for (const resolve of pending) resolve();
+      for (const entry of pending) entry.resolve();
     }
   }
 
@@ -97,8 +97,8 @@ export class RpcRateLimiter {
         `[RPC Rate Limiter] Throttling requests — bucket empty, queuing until next refill`
       );
     }
-    return new Promise<void>((resolve) => {
-      this.queue.push(resolve);
+    return new Promise<void>((resolve, reject) => {
+      this.queue.push({ resolve, reject });
     });
   }
 
@@ -116,7 +116,25 @@ export class RpcRateLimiter {
       clearInterval(this.timer);
       this.timer = null;
     }
+    const pending = this.queue;
     this.queue = [];
+    for (const entry of pending) {
+      entry.reject(this.createLimitError());
+    }
+  }
+
+  private createLimitError(): Error & {
+    limit: number;
+    count: number;
+    retryAfterMs: number;
+  } {
+    const error = new Error(
+      `[RPC Rate Limiter] Limit exceeded: limit=${this.capacity}, count=${this.total}, retryAfterMs=${this.intervalMs}`
+    ) as Error & { limit: number; count: number; retryAfterMs: number };
+    error.limit = this.capacity;
+    error.count = this.total;
+    error.retryAfterMs = this.intervalMs;
+    return error;
   }
 }
 
@@ -142,7 +160,11 @@ export async function withRateLimit<T>(
   let attempt = 0;
   // eslint-disable-next-line no-constant-condition
   while (true) {
-    await rpcRateLimiter.acquire();
+    try {
+      await rpcRateLimiter.acquire();
+    } catch (error) {
+      throw error;
+    }
     try {
       return await fn();
     } catch (error) {

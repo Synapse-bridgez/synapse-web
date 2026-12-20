@@ -25,7 +25,20 @@ export function useSorobanStatus() {
   const lastEventAge =
     health.lastEventTimestamp && now ? formatAge(now - health.lastEventTimestamp) : null;
 
-  const status: ConnectionStatus = health.error
+  // Surface the underlying probe error (issue #609): a failed or timed-out
+  // health probe must report "error" rather than falling back to the last
+  // known good state, and the message must be available to the UI.
+  const error = health.error ?? null;
+  const errorMessage =
+    error == null
+      ? null
+      : typeof error === "string"
+        ? error
+        : error instanceof Error
+          ? error.message
+          : String(error);
+
+  const status: ConnectionStatus = error
     ? "error"
     : health.connected
       ? "connected"
@@ -35,6 +48,8 @@ export function useSorobanStatus() {
     status,
     lastEventAge,
     health,
+    error,
+    errorMessage,
     // Multi-RPC failover surface (issue #124): expose the active endpoint and
     // the priority-ordered endpoint health so consumers can render failover
     // state without reaching into the provider internals.
