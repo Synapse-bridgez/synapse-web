@@ -1,7 +1,6 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
 import { NotificationCenter } from "./notifications/NotificationCenter";
 import { NotificationProvider } from "@/lib/notifications/NotificationStore";
 import { TabErrorBoundary } from "@/components/ui/TabErrorBoundary";
@@ -118,44 +117,21 @@ function getPreferredTheme(): Theme {
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
-function isTab(value: string | null): value is Tab {
-  return value !== null && (TABS as string[]).includes(value);
-}
-
-export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const tabParam = searchParams.get("tab");
-  const tab: Tab = isTab(tabParam) ? tabParam : initialTab;
-
-  const setTab = useCallback(
-    (next: Tab) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (next === "dashboard") {
-        params.delete("tab");
-      } else {
-        params.set("tab", next);
-      }
-      const qs = params.toString();
-      router.push(qs ? `?${qs}` : "?", { scroll: false });
-    },
-    [router, searchParams]
+export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: Tab }) {
+  const [selectedTab, setSelectedTab] = useState<Tab>(
+    () => tabFromPathname(typeof window !== "undefined" ? window.location.pathname : null) ?? initialTab
   );
-
   const [theme, setTheme] = useState<Theme>("dark");
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [showGuidance, setShowGuidance] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tourSignal, setTourSignal] = useState(0);
+
   const { status: rpcStatus, lastEventAge, health: rpcHealth } = useSorobanStatus();
   const { address, accounts, connecting, error, connect, disconnect, switchAccount } = useWallet();
   const { hasAny, checked } = useWalletExtensionDetection();
 
-  // Feature flags. `isEnabled` is read during the first render, before the
-  // remote config has arrived, so it resolves to the registry default — which
-  // is the safe direction and identical on server and client, so there is no
-  // hydration mismatch. The remote config lands in an effect one tick later.
   const {
     status: flagStatus,
     source: flagSource,
@@ -164,35 +140,34 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
   } = useFlags();
   const adminEnabled = useFlag("tab.admin");
   const docsEnabled = useFlag("tab.docs");
-  const isFlagEnabled = (key: FlagKey) =>
-    key === "tab.admin" ? adminEnabled : key === "tab.docs" ? docsEnabled : true;
+  const isFlagEnabled = useCallback(
+    (key: FlagKey) =>
+      key === "tab.admin" ? adminEnabled : key === "tab.docs" ? docsEnabled : true,
+    [adminEnabled, docsEnabled]
+  );
 
-  // A tab can be switched off remotely *while it is open*, so the active tab is
-  // re-validated against the visible set on every render rather than only on
-  // click. Without this, disabling `tab.admin` from the flag console would
-  // blank the content area for anyone currently looking at it.
+  // A tab can be switched off remotely while it is open; re-validate on every render.
   const shownTabs = visibleTabs(TABS, isFlagEnabled);
   const resolvedTab = resolveActiveTab(TABS, selectedTab, isFlagEnabled);
   const tab: Tab = isTab(resolvedTab) ? resolvedTab : DEFAULT_TAB;
+  const tab: Tab = resolveActiveTab(TABS, selectedTab, isFlagEnabled) ?? DEFAULT_TAB;
+
   const connected = address !== null;
   const canSwitch = connected && accounts.length > 1;
   const { toast } = useToast();
   const t = useTranslations("Shell");
   const locale = useLocale();
-  const tour = useGuidedTour();
   const navRef = useRef<HTMLElement>(null);
 
-  // Each tab is a statically prerendered route, so selecting one updates the
-  // URL in place (without a navigation) to keep it linkable and reloadable.
-  const handleTabSelect = useCallback((selected: Tab) => {
-    setSelectedTab(selected);
+  // Selecting a tab updates the URL in-place so each tab is linkable.
+  const handleTabSelect = useCallback((next: Tab) => {
+    setSelectedTab(next);
     if (typeof window !== "undefined") {
-      window.history.pushState(null, "", tabPath(selected));
+      window.history.pushState(null, "", tabPath(next));
     }
   }, []);
 
   useEffect(() => {
-    // Follow back/forward navigation between tab URLs.
     const onPopState = () => setSelectedTab(tabFromPathname(window.location.pathname));
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -235,28 +210,31 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
     window.location.reload();
   };
 
-  // Keyboard navigation for tabs (WCAG 2.1 AA TabList Pattern)
-  const handleTabKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const count = shownTabs.length;
-    let nextIndex = index;
-    if (e.key === "ArrowRight") {
-      nextIndex = (index + 1) % count;
-    } else if (e.key === "ArrowLeft") {
-      nextIndex = (index - 1 + count) % count;
-    } else if (e.key === "Home") {
-      nextIndex = 0;
-    } else if (e.key === "End") {
-      nextIndex = count - 1;
-    } else {
-      return;
-    }
-    e.preventDefault();
-    const target = shownTabs[nextIndex];
-    if (!target) return;
-    handleTabSelect(target);
-    const buttons = navRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    buttons?.[nextIndex]?.focus();
-  };
+  // WCAG 2.1 §3.2.1 — Arrow-key navigation within the tablist.
+  const handleTabKeyDown = useCallback(
+    (e: React.KeyboardEvent, index: number) => {
+      const count = shownTabs.length;
+      let nextIndex = index;
+      if (e.key === "ArrowRight") {
+        nextIndex = (index + 1) % count;
+      } else if (e.key === "ArrowLeft") {
+        nextIndex = (index - 1 + count) % count;
+      } else if (e.key === "Home") {
+        nextIndex = 0;
+      } else if (e.key === "End") {
+        nextIndex = count - 1;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      const target = shownTabs[nextIndex];
+      if (!target) return;
+      handleTabSelect(target);
+      const buttons = navRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      buttons?.[nextIndex]?.focus();
+    },
+    [shownTabs, handleTabSelect]
+  );
 
   const handleConnectClick = () => {
     if (connected) {
@@ -423,7 +401,7 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
                 width: 8,
                 height: 8,
                 borderRadius: "50%",
-                background: connected ? STATUS_META.COMPLETED.color : "var(--fg-muted)",
+                background: connected ? STATUS_META.COMPLETED.color : FG_MUTED,
                 display: "inline-block",
                 boxShadow: connected ? `0 0 6px 2px ${STATUS_META.COMPLETED.glow}` : "none",
                 transition: "all 0.3s",
@@ -431,126 +409,10 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
             />
             {connected && <SessionAuditPanel />}
             <NotificationCenter />
-            <button
-              data-tour="wallet"
-              onClick={() => (connected ? disconnect() : connect())}
-              disabled={connecting}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              style={{
-                padding: "7px 12px",
-                background: "transparent",
-                border: `1px solid ${BORDER}`,
-                color: DIM,
-                fontFamily: MONO,
-                fontSize: 10,
-                letterSpacing: "0.08em",
-                padding: "4px 6px",
-                cursor: "pointer",
-              }}
-            >
-              {LOCALES.map((l) => (
-                <option key={l} value={l} style={{ background: BG1, color: NEUTRAL }}>
-                  {LOCALE_LABELS[l]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span
-            aria-hidden="true"
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: connected ? STATUS_META.COMPLETED.color : "var(--fg-muted)",
-              display: "inline-block",
-              boxShadow: connected ? `0 0 6px 2px ${STATUS_META.COMPLETED.glow}` : "none",
-              transition: "all 0.3s",
-            }}
-          />
-          {connected && <SessionAuditPanel />}
-          <NotificationCenter />
-          <button
-            data-tour="wallet"
-            onClick={() => (connected ? disconnect() : connect())}
-            disabled={connecting}
-            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            style={{
-              padding: "7px 12px",
-              background: "transparent",
-              border: `1px solid ${BORDER}`,
-              color: DIM,
-              fontFamily: MONO,
-              fontSize: 11,
-              fontWeight: 600,
-              cursor: "pointer",
-              letterSpacing: "0.06em",
-              transition: "all 0.2s",
-              opacity: connecting ? 0.6 : 1,
-              flex: isMobile ? 1 : undefined,
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = AMBER;
-              e.currentTarget.style.borderColor = AMBER;
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = DIM;
-              e.currentTarget.style.borderColor = BORDER;
-            }}
-          >
-            {connecting ? t("connecting") : connected ? shortId(address) : t("connectWallet")}
-          </button>
-          <div style={{ position: "relative" }}>
-            <button
-              onClick={() => (connected ? (canSwitch ? setSwitcherOpen((o) => !o) : disconnect()) : connect())}
-              disabled={connecting}
-              aria-haspopup={canSwitch ? "listbox" : undefined}
-              aria-expanded={canSwitch ? switcherOpen : undefined}
-              style={{
-                padding: "7px 18px",
-                background: connected ? "transparent" : "rgba(245,166,35,0.08)",
-                border: `1px solid ${connected ? BORDER : AMBER}`,
-                color: connected ? DIM : AMBER,
-                fontFamily: MONO,
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: "pointer",
-                letterSpacing: "0.06em",
-                transition: "all 0.2s",
-                opacity: connecting ? 0.6 : 1,
-                flex: isMobile ? 1 : undefined,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.color = AMBER;
-                e.currentTarget.style.borderColor = AMBER;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.color = DIM;
-                e.currentTarget.style.borderColor = BORDER;
-              }}
-            >
-              {connecting ? t("connecting") : connected ? shortId(address) : t("connectWallet")}
-            </button>
             <div style={{ position: "relative" }}>
               <button
                 data-tour="wallet"
-                onClick={() =>
-                  connected
-                    ? canSwitch
-                      ? setSwitcherOpen((o) => !o)
-                      : disconnect()
-                    : handleConnectClick()
-                }
-                disabled={connecting}
-                aria-haspopup={canSwitch ? "listbox" : undefined}
-                aria-expanded={canSwitch ? switcherOpen : undefined}
-                style={{
-                  padding: "7px 18px",
-                  background: connected ? "transparent" : "rgba(245,166,35,0.08)",
-                  border: `1px solid ${connected ? BORDER : AMBER}`,
-                  color: connected ? "#aaa" : AMBER,
-                }
+                onClick={handleConnectClick}
                 disabled={connecting}
                 aria-haspopup={canSwitch ? "listbox" : undefined}
                 aria-expanded={canSwitch ? switcherOpen : undefined}
@@ -582,58 +444,6 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
                 <div
                   role="listbox"
                   aria-label="Switch active account"
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 6px)",
-                    right: 0,
-                    minWidth: 220,
-                    background: BG1,
-                    border: `1px solid ${BORDER}`,
-                    zIndex: 20,
-                    display: "flex",
-                    flexDirection: "column",
-                  }}
-                >
-                  {accounts.map((acct) => {
-                    const active = acct === address;
-                    return (
-                      <button
-                        key={acct}
-                        role="option"
-                        aria-selected={active}
-                        onClick={() => {
-                          if (!active) switchAccount(acct);
-                          setSwitcherOpen(false);
-                        }}
-                        style={{
-                          padding: "9px 14px",
-                          background: active ? "rgba(245,166,35,0.08)" : "transparent",
-                          border: "none",
-                          borderBottom: `1px solid ${BORDER}`,
-                          color: active ? AMBER : DIM,
-                          fontFamily: MONO,
-                          fontSize: 11,
-                          textAlign: "left",
-                          cursor: "pointer",
-                          letterSpacing: "0.04em",
-                        }}
-                        onMouseEnter={(e) => {
-                          if (!active) e.currentTarget.style.background = "rgba(255,255,255,0.04)";
-                        }}
-                        onMouseLeave={(e) => {
-                          if (!active) e.currentTarget.style.background = "transparent";
-                        }}
-                      >
-                        {active ? "● " : "○ "}
-                        {shortId(acct)}
-                      </button>
-                    );
-                  })}
-                  <button
-                    onClick={() => {
-                      setSwitcherOpen(false);
-                      disconnect();
-                    }}
                   style={{
                     position: "absolute",
                     top: "calc(100% + 6px)",
@@ -700,20 +510,6 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
                   >
                     disconnect
                   </button>
-                    style={{
-                      padding: "9px 14px",
-                      background: "transparent",
-                      border: "none",
-                      color: DIM,
-                      fontFamily: MONO,
-                      fontSize: 11,
-                      textAlign: "left",
-                      cursor: "pointer",
-                      letterSpacing: "0.04em",
-                    }}
-                  >
-                    disconnect
-                  </button>
                 </div>
               )}
             </div>
@@ -760,72 +556,17 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
             WebkitOverflowScrolling: "touch",
           }}
         >
-          {shownTabs.map((tabKey, idx) => (
-            <button
+          {shownTabs.map((tabKey, index) => (
+            <ShellTabButton
               key={tabKey}
-              id={`tab-${tabKey}`}
-              role="tab"
-              aria-selected={tab === tabKey}
-              aria-controls={`tabpanel-${tabKey}`}
-              tabIndex={tab === tabKey ? 0 : -1}
-              data-tour={tabKey}
-              onClick={() => handleTabSelect(tabKey)}
-              onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              style={{
-                padding: isMobile ? "12px 16px" : "12px 22px",
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                fontFamily: MONO,
-                fontSize: 11,
-                letterSpacing: "0.1em",
-                color: tab === tabKey ? NEUTRAL : DIM,
-                borderBottom: tab === tabKey ? `2px solid ${AMBER}` : "2px solid transparent",
-                marginBottom: -1,
-                transition: "color 0.15s",
-                flex: isMobile ? "1 0 auto" : undefined,
-                whiteSpace: "nowrap",
-                outlineOffset: "-2px",
-              }}
-              onMouseEnter={(e) => {
-                if (tab !== tabKey) e.currentTarget.style.color = AMBER;
-              }}
-              onMouseLeave={(e) => {
-                if (tab !== tabKey) e.currentTarget.style.color = DIM;
-              }}
-            >
-              {t(`tabs.${tabKey}`)}
-            </button>
+              tab={tabKey}
+              active={tab === tabKey}
+              mobile={isMobile}
+              onSelect={() => handleTabSelect(tabKey)}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
+            />
           ))}
         </nav>
-
-        {/* ── No Wallet Guidance Modal ── */}
-        {showGuidance && (
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Close wallet guidance"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) setShowGuidance(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                setShowGuidance(false);
-              }
-            }}
-          >
-            <div>
-              <NoWalletGuidance
-                onClose={() => setShowGuidance(false)}
-                onProceedAnyway={() => {
-                  setShowGuidance(false);
-                  connect();
-                }}
-              />
-            </div>
-          </div>
-        )}
 
         {/* ── Body ── */}
         <main
@@ -833,45 +574,7 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
           id={`tabpanel-${tab}`}
           role="tabpanel"
           aria-labelledby={`tab-${tab}`}
-          style={{ overflowX: "hidden" }}
-        >
-          {tab === "dashboard" && (
-            <TabErrorBoundary
-              tabName="dashboard"
-              walletConnected={connected}
-              walletAddress={address ?? undefined}
-            >
-
-            </button>
-          ))}
-        </nav>
-
-      {/* ── Tab Bar ── */}
-      <nav ref={navRef} className="shell-nav" role="tablist" aria-label={t("sections")}
-        data-tour="nav"
-        style={{
-          overflowX: isMobile ? "auto" : undefined,
-          WebkitOverflowScrolling: "touch",
-        }}
-      >
-        {TABS.map((tabKey, index) => (
-          <ShellTabButton
-            key={tabKey}
-            tab={tabKey}
-            active={tab === tabKey}
-            mobile={isMobile}
-            onSelect={() => handleTabSelect(tabKey)}
-            onKeyDown={(event) => handleTabKeyDown(event, index)}
-          />
-        ))}
-      </nav>
-
-        {/* ── Body ── */}
-        <main
-          className="shell-main"
-          id={`tabpanel-${tab}`}
-          role="tabpanel"
-          aria-labelledby={`tab-${tab}`}
+          tabIndex={-1}
           style={{ overflowX: "hidden" }}
         >
           {tab === "dashboard" && (
@@ -886,11 +589,6 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
               <Profiled id="TransactionsTab">
                 <TransactionsTab />
               </Profiled>
-            </TabErrorBoundary>
-          )}
-          {tab === "analytics" && (
-            <TabErrorBoundary title={t("tabError", { tab: t("tabs.analytics") })}>
-              <AnalyticsTab />
             </TabErrorBoundary>
           )}
           {tab === "admin" && (
@@ -908,8 +606,6 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
             </TabErrorBoundary>
           )}
         </main>
-
-        <GuidedTour reopenSignal={tourSignal} />
 
         {/* ── Footer ── */}
         <footer
@@ -942,12 +638,6 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
               DOCS ↗
             </a>
             <span style={{ fontSize: 9, letterSpacing: "0.1em" }}>
-              {/*
-              Flag source indicator. Normally invisible-ish; it only draws
-              attention when the flag config could not be loaded and the app is
-              running on registry defaults, which is the one flag state worth
-              noticing at a glance.
-            */}
               {flagStatus === "loading"
                 ? "FLAGS: loading"
                 : flagSource === "remote"
@@ -982,8 +672,7 @@ export function Shell({ initialTab = "dashboard" }: { initialTab?: Tab }) {
           </span>
         </footer>
 
-        {/* ── Guided Tour ── */}
-        <GuidedTour open={tour.open} onClose={tour.close} />
+        <GuidedTour reopenSignal={tourSignal} />
         <CommandPalette
           open={paletteOpen}
           onOpen={() => setPaletteOpen(true)}
