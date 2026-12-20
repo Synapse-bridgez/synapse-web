@@ -27,37 +27,19 @@ export const TRANSPORT_FAILURE_THRESHOLD = 3;
 
 let transportWarningEmitted = false;
 
-/**
- * Whether the current environment is local development.
- */
+type TelemetryProvider = (error: unknown, context: Record<string, unknown>) => void;
+
+let provider: TelemetryProvider | null = null;
+
+/** Whether the current environment is local development. */
 export function isDevelopment(): boolean {
   return typeof process !== "undefined" && !!process.env && process.env.NODE_ENV === "development";
 }
 
-/**
- * Report an unhandled error to the telemetry provider.
- *
- * This is a no-op in local development. Only unhandled crashes should call
- * this; handled/expected errors are out of scope.
- */
-export function reportError(error: unknown, context: TelemetryContext = {}): void {
-  if (!isTelemetryEnabled()) {
-    return;
-  }
-
-  const scrubbed = scrubContext(context as Record<string, unknown>);
-
-  // Provider-agnostic dispatch. When a browser SDK (e.g. Sentry) is wired up,
-  // it can be attached here without changing any call sites.
-  const provider = getProvider();
-  if (provider) {
-    provider(error, scrubbed);
-    return;
-  }
-
-  // Fallback: surface to the console so errors are not silently dropped when
-  // no provider is configured in a non-development environment.
-  console.error("[telemetry] unhandled error", error, scrubbed);
+/** Whether telemetry reporting is enabled for the current environment. */
+export function isTelemetryEnabled(): boolean {
+  if (process.env.NODE_ENV === "development") return false;
+  return process.env.NEXT_PUBLIC_TELEMETRY_DISABLED !== "true";
 }
 
 /**
@@ -99,13 +81,16 @@ export function reportWebVital(metric: {
   }
 
   console.info("[telemetry] web vital", scrubbed);
+/** Registers (or clears, with `null`) the telemetry transport. */
+export function setTelemetryProvider(next: TelemetryProvider | null): void {
+  provider = next;
 }
 
-type TelemetryProvider = (error: unknown, context: Record<string, unknown>) => void;
-type MetricProvider = (name: TelemetryMetricName, context: Record<string, unknown>) => void;
-
-let provider: TelemetryProvider | null = null;
-let metricProvider: MetricProvider | null = null;
+/** Resets the transport failure counter and one-shot warning state. */
+export function resetTransportFailures(): void {
+  transportFailureCount = 0;
+  transportWarningEmitted = false;
+}
 
 function isSensitiveKey(key: string): boolean {
   const lower = key.toLowerCase();
@@ -134,23 +119,6 @@ export function scrubContext(
   return out;
 }
 
-/** Whether telemetry reporting is enabled for the current environment. */
-export function isTelemetryEnabled(): boolean {
-  if (process.env.NODE_ENV === "development") return false;
-  return process.env.NEXT_PUBLIC_TELEMETRY_DISABLED !== "true";
-}
-
-/** Registers (or clears, with `null`) the telemetry transport. */
-export function setTelemetryProvider(next: TelemetryProvider | null): void {
-  provider = next;
-}
-
-/** Resets the transport failure counter and one-shot warning state. */
-export function resetTransportFailures(): void {
-  transportFailureCount = 0;
-  transportWarningEmitted = false;
-}
-
 function surfaceTransportFailure(error: unknown): void {
   transportFailureCount += 1;
   if (transportWarningEmitted) return;
@@ -166,7 +134,6 @@ function surfaceTransportFailure(error: unknown): void {
     return;
   }
 
-  // Production: emit a single Sentry breadcrumb rather than a full event.
   try {
     const sentry = (
       globalThis as {
@@ -224,4 +191,60 @@ export function captureException(
 
 function getMetricProvider(): MetricProvider | null {
   return metricProvider;
+ * Emits a named operational event (non-error) to the console in dev, or to the
+ * registered transport in production. Used for structured log lines such as
+ * RPC probe failures and recoveries.
+ *
+ * Fire-and-forget — never throws.
+ */
+export function logEvent(
+  eventName: string,
+  context: Record<string, unknown> = {},
+): void {
+  const scrubbed = scrubContext(context);
+
+  if (process.env.NODE_ENV !== "production") {
+    // Always log in non-production environments so operators running locally
+    // can see probe failures without enabling full telemetry.
+    console.warn(`[telemetry] ${eventName}`, scrubbed);
+    return;
+  }
+
+  if (!isTelemetryEnabled()) return;
+
+  if (!provider) {
+    console.warn(`[telemetry] ${eventName}`, scrubbed);
+    return;
+  }
+
+  try {
+    provider(eventName, scrubbed);
+  } catch {
+    // Never let telemetry reporting throw.
+  }
+}
+
+/**
+ * Report a web vitals metric to the telemetry provider.
+ */
+export function reportWebVital(metric: {
+  name: string;
+  value: number;
+  rating?: string;
+  id?: string;
+}): void {
+  if (!isTelemetryEnabled()) return;
+
+  const scrubbed = scrubContext(metric as unknown as Record<string, unknown>);
+
+  if (!provider) {
+    console.info("[telemetry] web vital", scrubbed);
+    return;
+  }
+
+  try {
+    provider(metric, scrubbed);
+  } catch (err) {
+    surfaceTransportFailure(err);
+  }
 }
