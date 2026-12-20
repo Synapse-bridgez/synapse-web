@@ -10,6 +10,7 @@ import { WalletProvider } from "@/lib/wallet/WalletProvider";
 import { FlagProvider } from "@/lib/flags/FlagProvider";
 import { WebVitalsReporter } from "@/components/telemetry/WebVitalsReporter";
 import { LiveRegion } from "@/components/ui/LiveRegion";
+import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { PROFILER_OVERLAY_ENABLED } from "@/lib/config/env";
 import { ProfilerOverlay } from "@/lib/dev-tools/ProfilerOverlay";
 import "./globals.css";
@@ -86,6 +87,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <I18nProvider locale={locale}>
           <LiveRegion />
           <WebVitalsReporter />
+          <ServiceWorkerRegistrar />
           <ToastProvider>
             <SorobanProvider
               rpcUrl={process.env.NEXT_PUBLIC_SOROBAN_RPC_URL}
