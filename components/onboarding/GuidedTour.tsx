@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TourControls } from "@/components/onboarding/TourControls";
 import { BG2, BORDER, DIM, MONO, TEXT } from "@/lib/constants";
+import { announce } from "@/lib/a11y/announce";
 
 const SEEN_KEY = "synapse:guided-tour-seen";
 
@@ -25,11 +26,10 @@ function readSeen(): boolean {
   try {
     return window.localStorage.getItem(SEEN_KEY) === "1";
   } catch {
-    return true; // storage blocked: don't nag on every load
+    return true;
   }
 }
 
-// The flag only changes through this component, which tracks dismissal in state.
 const subscribe = () => () => {};
 
 export function GuidedTour({ reopenSignal = 0 }: { reopenSignal?: number }) {
@@ -39,7 +39,12 @@ export function GuidedTour({ reopenSignal = 0 }: { reopenSignal?: number }) {
   const [step, setStep] = useState(0);
   const [lastSignal, setLastSignal] = useState(reopenSignal);
 
-  // Adjust state when the prop changes (no effect, first render is a no-op).
+  // Ref to the dialog so we can return focus on close, and move focus to the
+  // heading on each step change.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // Adjust state when the reopen signal changes (no effect, first render no-op).
   if (reopenSignal !== lastSignal) {
     setLastSignal(reopenSignal);
     setReopened(true);
@@ -47,32 +52,117 @@ export function GuidedTour({ reopenSignal = 0 }: { reopenSignal?: number }) {
     setStep(0);
   }
 
-  if (dismissed || !(reopened || !seen)) return null;
+  const isVisible = !dismissed && (reopened || !seen);
+
+  // Announce the current step to screen readers whenever step or visibility changes.
+  useEffect(() => {
+    if (!isVisible) return;
+    const current = STEPS[step];
+    if (!current) return;
+    announce(`Step ${step + 1} of ${STEPS.length}: ${current.title}`, "assertive");
+    // Move focus to the heading so keyboard users are oriented after each step.
+    headingRef.current?.focus();
+  }, [step, isVisible]);
+
+  // Escape key dismisses the tour from anywhere within it.
+  useEffect(() => {
+    if (!isVisible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible]);
+
+  if (!isVisible) return null;
 
   const close = () => {
     try {
       window.localStorage.setItem(SEEN_KEY, "1");
     } catch {
-      // storage blocked: the tour just shows again next visit
+      // storage blocked: tour will show again next visit
     }
     setDismissed(true);
     setReopened(false);
     setStep(0);
   };
 
-  const current = STEPS[step];
+  const current = STEPS[step]!;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="guided-tour-title"
-      style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.6)" }}
+      aria-describedby="guided-tour-body"
+      ref={dialogRef}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "rgba(0,0,0,0.6)",
+      }}
     >
-      <div style={{ background: BG2, border: `1px solid ${BORDER}`, padding: 24, width: "min(440px, calc(100vw - 32px))", display: "flex", flexDirection: "column", gap: 16, fontFamily: MONO }}>
-        <div style={{ color: DIM, fontSize: 11 }}>Step {step + 1} of {STEPS.length}</div>
-        <h2 id="guided-tour-title" style={{ color: TEXT, fontSize: 14, margin: 0 }}>{current.title}</h2>
-        <p style={{ color: TEXT, fontSize: 12, lineHeight: 1.6, margin: 0 }}>{current.body}</p>
+      {/* Visually hidden live region — assertive announcements from announce()
+          are picked up by screen readers even when focus has moved. */}
+      <div
+        role="status"
+        aria-live="assertive"
+        aria-atomic="true"
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clip: "rect(0 0 0 0)",
+          whiteSpace: "nowrap",
+        }}
+      />
+
+      <div
+        style={{
+          background: BG2,
+          border: `1px solid ${BORDER}`,
+          padding: 24,
+          width: "min(440px, calc(100vw - 32px))",
+          display: "flex",
+          flexDirection: "column",
+          gap: 16,
+          fontFamily: MONO,
+        }}
+      >
+        <div style={{ color: DIM, fontSize: 11 }}>
+          Step {step + 1} of {STEPS.length}
+        </div>
+
+        <h2
+          id="guided-tour-title"
+          ref={headingRef}
+          tabIndex={-1}
+          style={{
+            color: TEXT,
+            fontSize: 14,
+            margin: 0,
+            outline: "none",
+          }}
+        >
+          {current.title}
+        </h2>
+
+        <p
+          id="guided-tour-body"
+          style={{ color: TEXT, fontSize: 12, lineHeight: 1.6, margin: 0 }}
+        >
+          {current.body}
+        </p>
+
         <TourControls
           step={step}
           totalSteps={STEPS.length}
