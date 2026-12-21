@@ -14,9 +14,13 @@ vi.mock("./Pipeline", () => ({ Pipeline: () => <div>pipeline</div> }));
 vi.mock("./HealthWidget", () => ({ default: () => <div>health</div> }));
 vi.mock("./ContractInfoPanel", () => ({ ContractInfoPanel: () => <div>contract-info</div> }));
 vi.mock("./RecentTxTable", () => ({
-  RecentTxTable: ({ txs, onSelect }: { txs: { id: string }[]; onSelect: (t: { id: string }) => void }) => (
-    <button onClick={() => onSelect(txs[0]!)}>recent-tx</button>
-  ),
+  RecentTxTable: ({
+    txs,
+    onSelect,
+  }: {
+    txs: { id: string }[];
+    onSelect: (t: { id: string }) => void;
+  }) => <button onClick={() => onSelect(txs[0]!)}>recent-tx</button>,
 }));
 vi.mock("@/components/transactions/TxDetailModal", () => ({
   TxDetailModal: ({ tx, onClose }: { tx: { id: string }; onClose: () => void }) => (
@@ -101,10 +105,10 @@ describe("DashboardTab", () => {
     expect(widgetOrder()[2]).toBe("Stat Cards widget");
   });
 
-  it("opens and closes the transaction detail modal", () => {
+  it("opens and closes the transaction detail modal", async () => {
     render(<DashboardTab />);
     fireEvent.click(screen.getByText("recent-tx"));
-    const dialog = screen.getByRole("dialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("detail tx-1");
     fireEvent.click(within(dialog).getByText("close"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

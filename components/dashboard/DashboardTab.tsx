@@ -5,7 +5,7 @@ import { Pipeline } from "./Pipeline";
 import { ContractInfoPanel } from "./ContractInfoPanel";
 import { RecentTxTable } from "./RecentTxTable";
 import HealthWidget from "./HealthWidget";
-import { TxDetailModal } from "@/components/transactions/TxDetailModal";
+import { LazyTxDetailModal } from "@/components/transactions/LazyTxDetailModal";
 import { useLiveTransactions } from "@/lib/soroban/useLiveTransactions";
 import { useLiveContractInfo } from "@/lib/soroban/useLiveContractInfo";
 import type { Transaction } from "@/lib/types";
@@ -87,7 +87,7 @@ export function DashboardTab({ loading = false, error }: DashboardTabProps = {})
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} className="animate-fade-in">
-      {selected && <TxDetailModal tx={selected} onClose={() => setSelected(null)} />}
+      {selected && <LazyTxDetailModal tx={selected} onClose={() => setSelected(null)} />}
       <div
         className="dashboard-layout-controls"
         style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}
