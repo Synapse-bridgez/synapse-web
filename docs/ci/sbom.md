@@ -65,3 +65,26 @@ npx @cyclonedx/cyclonedx-npm@6.0.1 --omit dev --spec-version 1.6 \
 node scripts/ci/verify-sbom.mjs sbom.cdx.json
 npm ci   # restore dev dependencies
 ```
+
+There is no npm script wrapping the verifier; run it directly with `node` as
+shown above.
+
+### Verifier CLI
+
+```
+node scripts/ci/verify-sbom.mjs <sbom.cdx.json> [package-lock.json] [--summary <file>]
+```
+
+| Argument / flag       | Required | Description                                                                                                 |
+| --------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `<sbom.cdx.json>`     | yes      | Path to the generated CycloneDX JSON SBOM.                                                                  |
+| `[package-lock.json]` | no       | Path to the lockfile. Defaults to `package-lock.json` in the working directory.                             |
+| `--summary <file>`    | no       | Append a Markdown accuracy summary to `<file>`. Used by the CI workflow to write to `$GITHUB_STEP_SUMMARY`. |
+
+### Exit codes
+
+| Code | Meaning                                                                                                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------------------ |
+| `0`  | SBOM is accurate: every installed production package is listed at the correct version, no dev-only packages are present. |
+| `1`  | Accuracy check failed. Each mismatch is printed as a `::error` annotation and listed in the summary.                     |
+| `2`  | Missing argument — no SBOM file was supplied.                                                                            |
