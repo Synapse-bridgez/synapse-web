@@ -44,14 +44,21 @@ machine identical.
 ### Required environment variables
 
 `npm run dev` validates the environment at startup and **fails fast** if a
-required variable is missing or still holds a placeholder value copied from an
-example file. The error names the offending key and the example file it came
-from, for example:
+required variable is missing, empty, or still holds a placeholder value copied
+from an example file. Every offending key is checked before the error is thrown,
+so one run lists all of them, each with what is wrong and the example file that
+documents it. For example, with `NEXT_PUBLIC_NETWORK` unset:
 
 ```
-Missing required environment variable: SOROBAN_RPC_URL
-(see .env.example)
+ConfigError: Invalid environment configuration:
+  - NEXT_PUBLIC_NETWORK is missing (not set) (see .env.example)
+
+Copy the relevant .env*.example file to .env.local and fill in the values.
 ```
+
+A key that is present but blank (`NEXT_PUBLIC_NETWORK=`) is reported as
+`is empty (set, but has no value)` instead, which usually means a line in
+`.env.local` was left unfilled.
 
 Copy the relevant example file (`.env.example`, `.env.development.example`,
 `.env.staging.example` or `.env.production.example`) to `.env.local` and replace
