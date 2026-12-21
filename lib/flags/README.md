@@ -104,6 +104,54 @@ A percentage only ever _narrows_ an already-on flag:
 That last rule is deliberate: there must never be a way to enable a flag that
 nobody explicitly turned on.
 
+## Remote overrides
+
+`FlagProvider` calls `loadFlags` ([`remoteConfig.ts`](./remoteConfig.ts)) once on
+mount and again whenever `refresh()` is called; there is no polling timer. The
+overrides it returns are passed to `resolveAll` ([`evaluate.ts`](./evaluate.ts)),
+where a remote `value` beats both the `NEXT_PUBLIC_FEATURE_FLAG_<KEY>` env var
+and `defaultValue`. Until the first load finishes there are no overrides, so
+flags resolve from env, then default.
+
+For example, with this payload and `NEXT_PUBLIC_FEATURE_FLAG_TAB_ADMIN=true`:
+
+```json
+{ "tab.admin": { "value": false } }
+```
+
+`tab.admin` is specified to resolve to:
+
+```ts
+{ key: "tab.admin", value: false, source: "remote", percentage: null, stale: false }
+```
+
+The remote `false` wins over the env `true` and the registry default of `true`.
+`tab.docs` is not in the payload, so it keeps its env value or default.
+
+**When the fetch fails** (network error, non-2xx status, invalid JSON, or the 5s
+timeout), `loadFlags` does not reject. It returns the last cached overrides with
+`stale: true`, whatever their age. Cached overrides rank exactly like fresh ones,
+so they still beat env and default. With no cache there are no overrides, and
+flags resolve from env, then default.
+
+**When the payload has an unknown key**, that entry is dropped and the rest of
+the payload still applies. A remote payload cannot create a flag: `resolveAll`
+only walks the keys in `FLAGS`.
+
+### Known gaps
+
+The precedence above is what `evaluate.ts` implements, but `remoteConfig.ts` does
+not currently deliver overrides to it:
+
+- It imports `FLAG_DEFINITIONS`, which `definitions.ts` does not export. Any
+  payload entry with a declared key throws, and is handled as a failed fetch.
+- It does not unwrap a top-level `"flags"` object. `flags` is treated as an
+  unknown key, so a wrapped payload produces no overrides.
+- It reads `rollout` rather than `percentage`, so a remote percentage never
+  reaches `evaluate.ts`.
+
+Until these are fixed, use the env var or the registry default to change a flag.
+
 ## Bucketing
 
 A visitor's position in a rollout is `bucketOf(flagKey, subjectId)`, an FNV-1a
@@ -132,12 +180,12 @@ Every one of these is a test, not a hope:
 | ------------------------------------------ | ------------------------------------------- |
 | Remote unreachable, cache present          | Cache is used, marked stale past the window |
 | Remote unreachable, no cache               | Registry defaults                           |
-| Remote 5xx / 404 / timeout (3s)            | Cache, else defaults                        |
+| Remote 5xx / 404 / timeout (5s)            | Cache, else defaults                        |
 | Body is not JSON (proxy error page)        | Cache, else defaults                        |
 | `localStorage` throws (private browsing)   | Flags still evaluate, ephemeral subject     |
 | `value` is the string `"true"`             | Entry ignored, flag keeps its default       |
 | Undeclared flag key in payload             | Ignored                                     |
-| Payload is a valid map with nothing usable | Treated as "no overrides", not cached       |
+| Payload is a valid map with nothing usable | Treated as "no overrides", and cached       |
 
 Two of these deserve emphasis.
 
@@ -197,5 +245,5 @@ executable logic, so reporting them as 0% covered would be a misleading number.
 Point `NEXT_PUBLIC_FEATURE_FLAGS_URL` at wherever that JSON is served. The
 payload is fetched from the browser, so it must be CORS-enabled for the app's
 origin. Static file hosts (S3, GCS, GitHub Pages) are sufficient; no server-side
-component is required. If the endpoint is slow, the 3s timeout gives up and the
+component is required. If the endpoint is slow, the 5s timeout gives up and the
 cache takes over.
