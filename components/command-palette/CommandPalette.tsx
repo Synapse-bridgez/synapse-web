@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BG2, BG3, BORDER, DIM, MONO } from "@/lib/constants";
 import { useFocusTrap } from "@/components/ui/useFocusTrap";
+import { announce } from "@/lib/a11y/announce";
 
 export interface Command {
   id: string;
@@ -19,6 +20,9 @@ interface CommandPaletteProps {
   commands: Command[];
 }
 
+// How long the query must be unchanged before the result count is announced.
+const ANNOUNCE_DELAY_MS = 400;
+
 // Ctrl/Cmd+K must not hijack typing in form fields.
 function isEditable(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
@@ -27,6 +31,7 @@ function isEditable(target: EventTarget | null) {
 
 export function CommandPalette({ open, onOpen, onClose, commands }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -75,7 +80,22 @@ export function CommandPalette({ open, onOpen, onClose, commands }: CommandPalet
     [searchable, needle]
   );
 
+  // `announce` joins messages sent in quick succession, so wait for the query to
+  // settle here rather than sending one message per keystroke.
+  const matchCount = matches.length;
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => {
+      const count = `${matchCount} ${matchCount === 1 ? "command" : "commands"}`;
+      announce(needle ? `${count} found for ${needle}` : `${count} available`);
+    }, ANNOUNCE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [open, needle, matchCount]);
+
   if (!open) return null;
+
+  // The option Enter will run: the focused one, or the first match while typing.
+  const selectedId = focusedId ?? matches[0]?.id;
 
   const run = (command: Command) => {
     onClose();
@@ -127,6 +147,7 @@ export function CommandPalette({ open, onOpen, onClose, commands }: CommandPalet
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setFocusedId(null)}
             placeholder="Type a command…"
             aria-label="Search commands"
             style={{
@@ -144,32 +165,40 @@ export function CommandPalette({ open, onOpen, onClose, commands }: CommandPalet
           />
         </form>
 
-        <ul style={{ listStyle: "none", margin: 0, padding: 6, maxHeight: 320, overflowY: "auto" }}>
-          {matches.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => run(c)}
-                style={{
-                  width: "100%",
-                  textAlign: "left",
-                  padding: "10px 12px",
-                  background: "transparent",
-                  border: "none",
-                  color: "inherit",
-                  fontFamily: MONO,
-                  fontSize: 12,
-                  cursor: "pointer",
-                }}
-              >
-                {c.label}
-              </button>
-            </li>
-          ))}
-          {matches.length === 0 && (
-            <li style={{ padding: "10px 12px", color: DIM, fontSize: 12 }}>No matching commands</li>
-          )}
-        </ul>
+        {matches.length > 0 ? (
+          <ul
+            role="listbox"
+            aria-label="Commands"
+            style={{ listStyle: "none", margin: 0, padding: 6, maxHeight: 320, overflowY: "auto" }}
+          >
+            {matches.map((c) => (
+              <li key={c.id} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={c.id === selectedId}
+                  onFocus={() => setFocusedId(c.id)}
+                  onClick={() => run(c)}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "10px 12px",
+                    background: "transparent",
+                    border: "none",
+                    color: "inherit",
+                    fontFamily: MONO,
+                    fontSize: 12,
+                    cursor: "pointer",
+                  }}
+                >
+                  {c.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div style={{ padding: "16px 18px", color: DIM, fontSize: 12 }}>No matching commands</div>
+        )}
       </div>
     </>,
     document.body
