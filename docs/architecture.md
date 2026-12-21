@@ -104,6 +104,48 @@ the source they read or write: `readSelectedContractFromStorage()` and
 state shared by `SorobanProvider`, `ContractSwitcher` and `ContractOption`.
 =======
 
+## Feature flags
+
+`lib/flags/` lets a tab or component be switched off, or rolled out to a
+percentage of visitors, without removing its code.
+
+- **Definition.** Every flag is an entry in `FLAGS` in
+  `lib/flags/definitions.ts`, with a `defaultValue` that is safe to ship on its
+  own. Only keys in this registry are evaluated.
+- **Evaluation.** `resolveFlag()` in `lib/flags/evaluate.ts` is a pure function.
+  It takes the first value it finds, in this order: remote override, then the
+  `NEXT_PUBLIC_FEATURE_FLAG_<KEY>` build-time variable, then `defaultValue`. If
+  that value is on, a rollout percentage can narrow it to a stable subset of
+  visitors. A percentage never turns a flag on.
+- **Consumption.** `FlagProvider` (`lib/flags/FlagProvider.tsx`) is mounted in
+  `app/layout.tsx`, inside `WalletProvider`. The first render has no remote
+  overrides. An effect then calls `loadFlags()` from `lib/flags/remoteConfig.ts`
+  once, and again whenever `refresh()` is called. Components read the result
+  with `useFlag(key)` or `useFlags()`.
+
+> **Remote overrides do not currently take effect.** `resolveFlag()` supports
+> them, but `remoteConfig.ts` imports `FLAG_DEFINITIONS`, which `definitions.ts`
+> does not export, so a payload naming a declared flag is handled as a failed
+> fetch. A payload wrapped in `{ "flags": … }` is read as having no overrides.
+> Until that is fixed, a flag resolves to its environment variable or its
+> default.
+
+### Example: the admin tab
+
+`TAB_FLAGS` in `definitions.ts` maps the `admin` tab to the `tab.admin` flag.
+`components/Shell.tsx` reads the flag with `useFlag("tab.admin")` and passes it,
+through a predicate, to two helpers from `definitions.ts`:
+
+- `visibleTabs()` removes the tab from the tab bar when the flag is off.
+- `resolveActiveTab()` moves the user to the first visible tab if the one they
+  have open is switched off.
+
+`tab.admin` defaults to `true`, so the tab shows unless something turns it off.
+Building with `NEXT_PUBLIC_FEATURE_FLAG_TAB_ADMIN=false` hides it. A tab with no
+entry in `TAB_FLAGS` is always visible.
+
+To add a flag, see the [feature flags README](https://github.com/Synapse-bridgez/synapse-web/blob/main/lib/flags/README.md).
+
 ## Data flow
 
 All RPC traffic goes through `SorobanProvider`, which owns the single event
