@@ -9,6 +9,8 @@ import type { Transaction } from "@/lib/types";
 
 const PAGE_SIZE = 15;
 
+// Module-scope comparator so the memoized sort in TxTable has a stable
+// dependency list and is only re-run when the `txs` prop changes.
 function compareTxs(a: Transaction, b: Transaction): number {
   return b.timestamp - a.timestamp;
 }
@@ -43,7 +45,6 @@ const ADDRESS_STYLE: CSSProperties = { ...ID_STYLE, color: DIM };
 const RETRIES_STYLE: CSSProperties = { ...ASSET_STYLE, color: DIM, textAlign: "center" };
 const AGE_STYLE: CSSProperties = { ...ASSET_STYLE, color: DIM };
 const TERMINAL_ROW_STYLE: CSSProperties = { ...ROW_STYLE, opacity: 0.75 };
-const TERMINAL_CARD_STYLE: CSSProperties = { ...CARD_STYLE, opacity: 0.75 };
 
 function rowStyleFor(status: TransactionStatus): CSSProperties {
   return isTerminalStatus(status) ? TERMINAL_ROW_STYLE : ROW_STYLE;
@@ -117,6 +118,9 @@ const CARD_STYLE: CSSProperties = {
   cursor: "pointer",
   transition: "background 0.15s",
 };
+// Must be declared after CARD_STYLE: spreading it earlier hits the TDZ and
+// throws when the module loads.
+const TERMINAL_CARD_STYLE: CSSProperties = { ...CARD_STYLE, opacity: 0.75 };
 const CARD_ROW_STYLE: CSSProperties = {
   display: "flex",
   justifyContent: "space-between",
@@ -207,14 +211,13 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
     setPage(1);
   }
 
+  // Sort once per `txs` identity. Parent re-renders (filter typing, selection
+  // toggles, modal open/close) pass the same array and reuse this result.
   const sortedTxs = useMemo(() => [...txs].sort(compareTxs), [txs]);
 
   const totalPages = Math.max(1, Math.ceil(sortedTxs.length / PAGE_SIZE));
   const start = (page - 1) * PAGE_SIZE;
-  const pageTxs = useMemo(
-    () => sortedTxs.slice(start, start + PAGE_SIZE),
-    [sortedTxs, start],
-  );
+  const pageTxs = useMemo(() => sortedTxs.slice(start, start + PAGE_SIZE), [sortedTxs, start]);
 
   return (
     <div>
