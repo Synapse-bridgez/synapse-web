@@ -2,6 +2,7 @@
 import { memo, useMemo, useState, type CSSProperties } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { LiveRegion } from "@/components/ui/LiveRegion";
 import { AMBER, BG3, BORDER, DIM, MONO } from "@/lib/constants";
 import { shortId, elapsed, formatAmount } from "@/lib/utils";
 import { isTerminalStatus, type TransactionStatus } from "@/lib/soroban/types";
@@ -16,6 +17,7 @@ function compareTxs(a: Transaction, b: Transaction): number {
 interface TxTableProps {
   txs: Transaction[];
   onSelect: (tx: Transaction) => void;
+  announcement?: string;
 }
 
 const HEADERS = ["TX ID", "ASSET", "AMOUNT", "FROM", "TO", "STATUS", "RETRIES", "AGE"];
@@ -199,7 +201,7 @@ const TxCard = memo(function TxCard({ tx, onSelect }: TxRowProps) {
   );
 }, hasSameRenderedData);
 
-export function TxTable({ txs, onSelect }: TxTableProps) {
+export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
   const [page, setPage] = useState(1);
   const [knownLength, setKnownLength] = useState(txs.length);
   if (txs.length !== knownLength) {
@@ -218,6 +220,7 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
 
   return (
     <div>
+      <LiveRegion message={announcement ?? ""} />
       {/* Mobile-first: below the md breakpoint (768px) the dense grid degrades to
           stacked cards so every column stays reachable without horizontal scroll. */}
       <div className="md:hidden">
@@ -239,21 +242,20 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
         )}
       </div>
 
-      {/* md and up: full tabular grid. */}
       <div className="hidden md:block" style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
               {HEADERS.map((header) => (
                 <th
                   key={header}
                   style={{
-                    padding: "4px 8px 10px",
+                    textAlign: "left",
+                    padding: "8px",
                     fontSize: 9,
                     letterSpacing: "0.1em",
                     color: DIM,
                     fontFamily: MONO,
-                    textAlign: "left",
                     borderBottom: `1px solid ${BORDER}`,
                   }}
                 >
@@ -297,14 +299,15 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
           }}
         >
           <button
+            type="button"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page === 1}
+            disabled={page <= 1}
             style={{
               background: "transparent",
               border: `1px solid ${BORDER}`,
-              color: page === 1 ? DIM : AMBER,
-              padding: "4px 10px",
-              cursor: page === 1 ? "default" : "pointer",
+              color: page <= 1 ? DIM : AMBER,
+              padding: "4px 8px",
+              cursor: page <= 1 ? "default" : "pointer",
               fontFamily: MONO,
               fontSize: 10,
             }}
@@ -312,17 +315,18 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
             prev
           </button>
           <span>
-            {page} / {totalPages}
+            page {page} / {totalPages}
           </span>
           <button
+            type="button"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page === totalPages}
+            disabled={page >= totalPages}
             style={{
               background: "transparent",
               border: `1px solid ${BORDER}`,
-              color: page === totalPages ? DIM : AMBER,
-              padding: "4px 10px",
-              cursor: page === totalPages ? "default" : "pointer",
+              color: page >= totalPages ? DIM : AMBER,
+              padding: "4px 8px",
+              cursor: page >= totalPages ? "default" : "pointer",
               fontFamily: MONO,
               fontSize: 10,
             }}
