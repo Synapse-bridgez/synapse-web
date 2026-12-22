@@ -205,6 +205,20 @@ export function logWarning(
 }
 
 /**
+ * Emits a structured debug-level log line. Thin wrapper over `logEvent` that
+ * tags the entry with `level: "debug"` so healthy dependency checks stay quiet
+ * at info level while remaining observable when debug logging is enabled.
+ *
+ * Fire-and-forget — never throws.
+ */
+export function logDebug(
+  eventName: string,
+  context: Record<string, unknown> = {},
+): void {
+  logEvent(eventName, { level: "debug", ...context });
+}
+
+/**
  * Report a web vitals metric to the telemetry provider.
  */
 export function reportWebVital(metric: {
