@@ -21,7 +21,7 @@
  * - `appConfig` — the eagerly-resolved, validated config object.
  * - `getAppConfig()` — the memoised accessor for the same config.
  * - `AppConfig` — the type of the resolved config.
- * - `Env` — the validated environment name.
+ * - `Env` — the type of the validated environment variables.
  *
  * Everything else re-exported from this module (see the "Internal" group at the
  * bottom) is an implementation detail of the config layer. It stays exported so
@@ -44,15 +44,22 @@ assertRequiredEnv();
  * `getAppConfig()`.
  */
 export interface AppConfig {
-  /** Validated environment. */
+  /**
+   * Required: the validated environment. `NEXT_PUBLIC_NETWORK` must be set, and
+   * `NEXT_PUBLIC_CONTRACT_ID` too in production; every other key is optional.
+   */
   env: Env;
-  /** Effective RPC endpoint — the override, or the network's canonical one. */
+  /** Optional (`NEXT_PUBLIC_SOROBAN_RPC_URL`): falls back to the network's canonical RPC endpoint. */
   rpcUrl: string;
-  /** Deployed contract id, or undefined for a mock-data build. */
+  /**
+   * Required in production, optional in development (`NEXT_PUBLIC_CONTRACT_ID`):
+   * a production build throws without it; in development it is `undefined` and the
+   * app uses mock data.
+   */
   contractId: string | undefined;
-  /** Target network metadata, including the network passphrase. */
+  /** Required (`NEXT_PUBLIC_NETWORK`): importing this module throws if it is missing or a placeholder. */
   network: ReturnType<typeof resolveNetwork>;
-  /** Published origin of this deployment, if one is configured. */
+  /** Optional (`NEXT_PUBLIC_SITE_URL`): falls back to `https://$VERCEL_URL`, then `undefined`. */
   siteUrl: string | undefined;
 }
 
@@ -72,6 +79,9 @@ let cached: AppConfig | undefined;
 /**
  * Public API: the validated config.
  *
+ * Required variables must be set or this throws; optional ones fall back as
+ * documented on each `AppConfig` field.
+ *
  * Memoised: the environment cannot change within a process, and re-parsing per
  * import site would re-run the same validation several times.
  *
@@ -87,6 +97,9 @@ export function getAppConfig(): AppConfig {
 /**
  * Public API: eagerly-resolved config for module-scope constants.
  *
+ * Required variables must be set or importing this module throws; optional ones
+ * fall back as documented on each `AppConfig` field.
+ *
  * Convenient at import time, which is where the existing call sites need it
  * (`const RPC_URL = appConfig.rpcUrl`). The tradeoff is that this validates on
  * first import rather than on first use — intentional here, so a bad config
@@ -95,10 +108,15 @@ export function getAppConfig(): AppConfig {
  */
 export const appConfig: AppConfig = getAppConfig();
 
-/**
- * Public API: the validated environment name.
- */
-export type { Env } from "./env";
+export type {
+  /**
+   * Public API: the validated environment variables, keyed by name.
+   *
+   * Required: `NEXT_PUBLIC_NETWORK` always, `NEXT_PUBLIC_CONTRACT_ID` in production.
+   * Every other key is optional and `undefined` when unset.
+   */
+  Env,
+} from "./env";
 
 // ---------------------------------------------------------------------------
 // Internal — not public API.
@@ -110,11 +128,20 @@ export type { Env } from "./env";
 // ---------------------------------------------------------------------------
 
 export {
+  /** Needs no env value: the error thrown when validation fails, listing every problem. */
   ConfigError,
+  /** Needs no env value: static metadata for each supported network. */
   NETWORKS,
+  /** Reports a missing required value in `errors` instead of throwing; an unset network defaults to testnet. */
   loadConfig,
+  /** Throws `ConfigError` when a required value is missing; an unset network defaults to testnet. */
   readConfig,
+  /** Required `NEXT_PUBLIC_NETWORK`: read from an already validated `Env`, so there is no fallback here. */
   resolveNetwork,
+  /** Optional `NEXT_PUBLIC_SOROBAN_RPC_URL`: falls back to the network's canonical endpoint. */
   resolveRpcUrl,
 } from "./env";
-export type { NetworkId } from "./env";
+export type {
+  /** Required: the allowed values of `NEXT_PUBLIC_NETWORK` (`testnet`, `futurenet` or `local`). */
+  NetworkId,
+} from "./env";
