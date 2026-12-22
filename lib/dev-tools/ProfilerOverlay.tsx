@@ -1,5 +1,15 @@
 "use client";
 
+/**
+ * Keyboard shortcut: press Ctrl+Shift+P to show or hide the profiler overlay.
+ *
+ * Development only. The overlay starts hidden; set `NEXT_PUBLIC_PROFILER_OVERLAY=true`
+ * in `.env.local` to start with it visible. In production builds the overlay never
+ * renders and the shortcut is never registered, whatever the flag says.
+ *
+ * While the overlay is visible, Alt+P expands or collapses its stats panel.
+ */
+
 import { Profiler, useEffect, useState } from "react";
 import type { ProfilerOnRenderCallback } from "react";
 
@@ -96,22 +106,40 @@ export const Profiled = DevProfiler;
 /**
  * Toggleable dev-only overlay showing render count/duration per instrumented component.
  *
- * Off by default — set `NEXT_PUBLIC_ENABLE_PROFILER_OVERLAY=true` in your `.env.local`
- * to opt in. This keeps a fresh dev session clean (issue #587).
+ * Hidden by default so a fresh dev session stays clean (issue #587). Ctrl+Shift+P
+ * toggles it; `NEXT_PUBLIC_PROFILER_OVERLAY=true` makes it start visible.
  * Renders nothing in production builds regardless of the flag.
  */
 export function ProfilerOverlay() {
   if (process.env.NODE_ENV === "production") {
     return null;
   }
-  if (process.env.NEXT_PUBLIC_ENABLE_PROFILER_OVERLAY !== "true") {
-    return null;
-  }
-  return <ProfilerOverlayInner />;
+  return <ProfilerOverlayToggle />;
 }
 
-function ProfilerOverlayInner() {
-  const [open, setOpen] = useState(false);
+/** Owns the overlay's visibility and the shortcut. Only mounted outside production. */
+function ProfilerOverlayToggle() {
+  const [visible, setVisible] = useState(process.env.NEXT_PUBLIC_PROFILER_OVERLAY === "true");
+  const [usedShortcut, setUsedShortcut] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.altKey || event.metaKey) return;
+      if (!event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== "p") return;
+      event.preventDefault();
+      setUsedShortcut(true);
+      setVisible((prev) => !prev);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Asking for the overlay by shortcut means wanting the stats, so skip the extra click.
+  return visible ? <ProfilerOverlayInner defaultOpen={usedShortcut} /> : null;
+}
+
+function ProfilerOverlayInner({ defaultOpen }: { defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const rows = useStats();
 
   useEffect(() => {
@@ -162,7 +190,9 @@ function ProfilerOverlayInner() {
             minWidth: 260,
           }}
         >
-          <div style={{ marginBottom: 4, color: "#888" }}>Alt+P to toggle</div>
+          <div style={{ marginBottom: 4, color: "#888" }}>
+            Alt+P to collapse · Ctrl+Shift+P to hide
+          </div>
           {rows.length === 0 ? (
             <div style={{ color: "#888" }}>No renders recorded yet.</div>
           ) : (
