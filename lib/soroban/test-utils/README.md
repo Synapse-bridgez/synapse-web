@@ -6,36 +6,37 @@ to avoid re-inventing fixture setup in every test file.
 ## Usage
 
 ```ts
-import {
-  buildMockTx,
-  buildMockEvent,
-  withMockSorobanProvider,
-} from "@/lib/soroban/test-utils";
+import { buildMockTx, buildMockEvent, withMockSorobanProvider } from "@/lib/soroban/test-utils";
 
 // Transactions
-const tx = buildMockTx({ ledger: 42, successful: false });
+const tx = buildMockTx({ id: "tx-42", status: "COMPLETED" });
 
 // Events
-const event = buildMockEvent({ topic: ["mint"] });
+const event = buildMockEvent({ toStatus: "COMPLETED", ledger: 250 });
 
-// Scoped provider usage — returns the mock context object
-const ctx = withMockSorobanProvider({ address: "G..." });
-expect(ctx.address).toBe("G...");
+// Provider context: returns a plain object, not a React provider
+const ctx = withMockSorobanProvider({ connected: true, publicKey: "G..." });
+expect(ctx.publicKey).toBe("G...");
 ```
 
 ## Exports
 
-`index.ts` re-exports the following helpers:
+`index.ts` defines the following exports. Each has JSDoc covering its defaults,
+parameters and return value.
 
-- `buildMockTx`
-- `buildMockEvent`
-- `withMockSorobanProvider`
+- `buildMockTx`: a `Transaction` from `lib/types.ts`
+- `buildMockEvent`: a `NormalizedSorobanEvent` from `lib/soroban/events.ts`
+- `withMockSorobanProvider`: a `MockSorobanProviderContext`
+- `MockSorobanProviderContext`: the type returned by `withMockSorobanProvider`
 
-## Keeping mocks in sync with `lib/types.ts`
+Every builder takes an optional object of overrides, shallow-merged over the
+defaults, and returns a new object on each call.
 
-The module exports an `AssertAssignable<T, U>` type-level guard. If the canonical
-types in `lib/types.ts` drift from the mock shapes, the type check fails and CI
-catches the mismatch before it reaches `main`.
+## Keeping mocks in sync with the real types
+
+`buildMockTx` and `buildMockEvent` declare the canonical types as their return
+types. If one of those types gains a required field, `npm run typecheck` fails
+until the builder supplies a default for it.
 
 ## Scope
 
