@@ -1,12 +1,28 @@
 "use client";
 import { useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useLiveTransactions } from "@/lib/soroban/useLiveTransactions";
 import { computeRollup } from "@/lib/analytics/rollup";
 import { Panel } from "@/components/ui/Panel";
-import { VolumeChart } from "./VolumeChart";
-import { StatusRatioChart } from "./StatusRatioChart";
-import { StageDurationChart } from "./StageDurationChart";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { AMBER, BG3, BORDER, DIM, MONO } from "@/lib/constants";
+
+const ChartFallback = () => <Skeleton height={80} />;
+
+const VolumeChart = dynamic(
+  () => import("./VolumeChart").then((m) => m.VolumeChart),
+  { ssr: false, loading: ChartFallback }
+);
+
+const StatusRatioChart = dynamic(
+  () => import("./StatusRatioChart").then((m) => m.StatusRatioChart),
+  { ssr: false, loading: ChartFallback }
+);
+
+const StageDurationChart = dynamic(
+  () => import("./StageDurationChart").then((m) => m.StageDurationChart),
+  { ssr: false, loading: ChartFallback }
+);
 
 interface AnalyticsTabProps {
   loading?: boolean;
