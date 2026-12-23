@@ -7,6 +7,8 @@
  * immediately, so a burst of 429s does not turn into a tight retry loop.
  */
 
+import { incrementCounter } from "../telemetry";
+
 export interface RateLimiterOptions {
   /** Base delay (ms) for the first backoff step. */
   baseDelayMs?: number;
@@ -17,6 +19,11 @@ export interface RateLimiterOptions {
   /** Injectable sleep so tests can use fake timers without real waiting. */
   sleep?: (ms: number) => Promise<void>;
 }
+
+/** Shared counter name for rate limiter rejections, tagged by reason. */
+export const RATE_LIMITER_REJECTION_COUNTER = "soroban.rate_limiter.rejections";
+
+export type RateLimiterRejectionReason = "queue_full" | "timeout";
 
 const DEFAULT_BASE_DELAY_MS = 100;
 const DEFAULT_MAX_DELAY_MS = 5_000;
@@ -119,6 +126,9 @@ export class RpcRateLimiter {
     const pending = this.queue;
     this.queue = [];
     for (const entry of pending) {
+      incrementCounter(RATE_LIMITER_REJECTION_COUNTER, {
+        reason: "timeout" satisfies RateLimiterRejectionReason,
+      });
       entry.reject(this.createLimitError());
     }
   }
@@ -163,6 +173,9 @@ export async function withRateLimit<T>(
     try {
       await rpcRateLimiter.acquire();
     } catch (error) {
+      incrementCounter(RATE_LIMITER_REJECTION_COUNTER, {
+        reason: "queue_full" satisfies RateLimiterRejectionReason,
+      });
       throw error;
     }
     try {

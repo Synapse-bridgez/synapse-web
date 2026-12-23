@@ -29,7 +29,14 @@ let transportWarningEmitted = false;
 
 type TelemetryProvider = (error: unknown, context: Record<string, unknown>) => void;
 
+type MetricProvider = (metric: {
+  name: string;
+  value: number;
+  tags?: Record<string, string>;
+}) => void;
+
 let provider: TelemetryProvider | null = null;
+let metricProvider: MetricProvider | null = null;
 
 /** Whether the current environment is local development. */
 export function isDevelopment(): boolean {
@@ -81,9 +88,16 @@ export function reportWebVital(metric: {
   }
 
   console.info("[telemetry] web vital", scrubbed);
+}
+
 /** Registers (or clears, with `null`) the telemetry transport. */
 export function setTelemetryProvider(next: TelemetryProvider | null): void {
   provider = next;
+}
+
+/** Registers (or clears, with `null`) the metric transport. */
+export function setMetricProvider(next: MetricProvider | null): void {
+  metricProvider = next;
 }
 
 /** Resets the transport failure counter and one-shot warning state. */
@@ -191,6 +205,9 @@ export function captureException(
 
 function getMetricProvider(): MetricProvider | null {
   return metricProvider;
+}
+
+/**
  * Emits a named operational event (non-error) to the console in dev, or to the
  * registered transport in production. Used for structured log lines such as
  * RPC probe failures and recoveries.
@@ -247,4 +264,31 @@ export function reportWebVital(metric: {
   } catch (err) {
     surfaceTransportFailure(err);
   }
+}
+
+/**
+ * Increment a named counter metric, optionally tagged for dashboard splitting.
+ *
+ * Follows the same fire-and-forget semantics as `reportWebVital`: never throws,
+ * and falls back to a console line when no metric transport is registered.
+ */
+export function incrementCounter(
+  name: string,
+  tags: Record<string, string> = {},
+): void {
+  if (!isTelemetryEnabled()) return;
+
+  const scrubbedTags = scrubContext(tags) as Record<string, string>;
+
+  const metricProvider = getMetricProvider();
+  if (metricProvider) {
+    try {
+      metricProvider({ name, value: 1, tags: scrubbedTags });
+    } catch (err) {
+      surfaceTransportFailure(err);
+    }
+    return;
+  }
+
+  console.info("[telemetry] counter", name, scrubbedTags);
 }
