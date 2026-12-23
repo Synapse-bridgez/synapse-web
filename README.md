@@ -183,3 +183,6 @@ Configure `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` as GitHub env
 
 <!-- handsoff-issue-719 -->
 - #719: Report the actual failure when the Soroban event stream disconnects
+
+<!-- handsoff-issue-722 -->
+- #722: Make the health widget show a stale-data warning instead of the last good status
