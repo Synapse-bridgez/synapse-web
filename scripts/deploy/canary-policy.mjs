@@ -39,6 +39,7 @@
  *     cls: { good: number, poor: number },
  *   },
  * }} CanaryPolicy
+ * @typedef {{ check: string, observed: string, limit: string, detail: string }} PolicyFailure
  */
 
 /**
@@ -49,11 +50,18 @@
  *   canary?: RumSignals | null,
  *   baseline?: RumSignals | null,
  * }} input
- * @returns {{ action: "rollback" | "advance" | "wait", reasons: string[], notes: string[] }}
+ * @returns {{
+ *   action: "rollback" | "advance" | "wait",
+ *   reasons: string[],
+ *   notes: string[],
+ *   failures: PolicyFailure[],
+ * }}
  */
 export function decide({ policy, stageElapsedMs, probes, canary, baseline }) {
   const reasons = [];
   const notes = [];
+  /** @type {PolicyFailure[]} */
+  const failures = [];
 
   // ── Synthetic probes ───────────────────────────────────────────────────────
   const { consecutiveFailures, window, minProbes, maxFailureRatio } = policy.synthetic;
@@ -61,9 +69,14 @@ export function decide({ policy, stageElapsedMs, probes, canary, baseline }) {
   for (let i = probes.length - 1; i >= 0 && !probes[i].ok; i--) streak++;
   if (streak >= consecutiveFailures) {
     const last = probes[probes.length - 1];
-    reasons.push(
-      `synthetic: ${streak} consecutive failed probes (limit ${consecutiveFailures}); last: ${describeProbe(last)}`
-    );
+    const detail = `synthetic: ${streak} consecutive failed probes (limit ${consecutiveFailures}); last: ${describeProbe(last)}`;
+    reasons.push(detail);
+    failures.push({
+      check: "synthetic.consecutiveFailures",
+      observed: `${streak} consecutive failed probes`,
+      limit: `${consecutiveFailures} consecutive failed probes`,
+      detail,
+    });
   }
   const recent = probes.slice(-window);
   const failed = recent.filter((p) => !p.ok).length;
@@ -72,9 +85,14 @@ export function decide({ policy, stageElapsedMs, probes, canary, baseline }) {
     failed / recent.length > maxFailureRatio &&
     streak < consecutiveFailures
   ) {
-    reasons.push(
-      `synthetic: ${failed}/${recent.length} recent probes failed (${pct(failed / recent.length)} > ${pct(maxFailureRatio)})`
-    );
+    const detail = `synthetic: ${failed}/${recent.length} recent probes failed (${pct(failed / recent.length)} > ${pct(maxFailureRatio)})`;
+    reasons.push(detail);
+    failures.push({
+      check: "synthetic.maxFailureRatio",
+      observed: `${failed}/${recent.length} probes failed (${pct(failed / recent.length)})`,
+      limit: pct(maxFailureRatio),
+      detail,
+    });
   }
 
   // ── Real-user error rate ─────────────────────────────────────────────────────
@@ -91,10 +109,19 @@ export function decide({ policy, stageElapsedMs, probes, canary, baseline }) {
       const overAbsolute = rate > max;
       const overRelative = baseRate === null || rate > baseRate * maxRatioToBaseline;
       if (overAbsolute && overRelative) {
-        reasons.push(
+        const detail =
           `error rate: canary ${pct(rate)} over ${canary.requests} requests > ${pct(max)}` +
-            (baseRate === null ? "" : ` and > ${maxRatioToBaseline}× production (${pct(baseRate)})`)
-        );
+          (baseRate === null ? "" : ` and > ${maxRatioToBaseline}× production (${pct(baseRate)})`);
+        reasons.push(detail);
+        failures.push({
+          check: "errorRate.max",
+          observed: `${pct(rate)} over ${canary.requests} requests`,
+          limit:
+            baseRate === null
+              ? pct(max)
+              : `${pct(max)} and ${maxRatioToBaseline}× production (${pct(baseRate)})`,
+          detail,
+        });
       } else {
         notes.push(
           `error rate: canary ${pct(rate)}${baseRate === null ? "" : `, production ${pct(baseRate)}`}`
@@ -121,13 +148,25 @@ export function decide({ policy, stageElapsedMs, probes, canary, baseline }) {
       const baseP75 = b && b.samples >= wv.minSamples ? b.p75 : null;
       const label = `${name.toUpperCase()} p75 ${fmt(c.p75, unit)}`;
       if (c.p75 > poor) {
-        reasons.push(`${label} is in the "poor" range (> ${fmt(poor, unit)})`);
+        const detail = `${label} is in the "poor" range (> ${fmt(poor, unit)})`;
+        reasons.push(detail);
+        failures.push({
+          check: `webVitals.${name}.poor`,
+          observed: fmt(c.p75, unit),
+          limit: fmt(poor, unit),
+          detail,
+        });
       } else if (baseP75 !== null && c.p75 > good && c.p75 > baseP75 * wv.maxRegressionRatio) {
         // Relative regressions only count once the canary leaves the "good"
         // range, so 40 ms → 60 ms INP does not roll back a deploy.
-        reasons.push(
-          `${label} regressed > ${wv.maxRegressionRatio}× production (${fmt(baseP75, unit)}) and is above "good" (${fmt(good, unit)})`
-        );
+        const detail = `${label} regressed > ${wv.maxRegressionRatio}× production (${fmt(baseP75, unit)}) and is above "good" (${fmt(good, unit)})`;
+        reasons.push(detail);
+        failures.push({
+          check: `webVitals.${name}.maxRegressionRatio`,
+          observed: fmt(c.p75, unit),
+          limit: `${fmt(baseP75 * wv.maxRegressionRatio, unit)} (${wv.maxRegressionRatio}× production ${fmt(baseP75, unit)})`,
+          detail,
+        });
       } else {
         notes.push(`${label}${baseP75 === null ? "" : ` (production ${fmt(baseP75, unit)})`}`);
       }
@@ -136,18 +175,18 @@ export function decide({ policy, stageElapsedMs, probes, canary, baseline }) {
     notes.push("RUM signals unavailable; deciding on synthetic probes only");
   }
 
-  if (reasons.length) return { action: "rollback", reasons, notes };
+  if (reasons.length) return { action: "rollback", reasons, notes, failures };
 
   const bakeMs = policy.bakeMinutes * 60_000;
   if (stageElapsedMs < bakeMs) {
     notes.push(`baking: ${Math.floor(stageElapsedMs / 60_000)}/${policy.bakeMinutes} min`);
-    return { action: "wait", reasons, notes };
+    return { action: "wait", reasons, notes, failures };
   }
   if (recent.length < minProbes) {
     notes.push(`waiting for synthetic evidence: ${recent.length}/${minProbes} probes`);
-    return { action: "wait", reasons, notes };
+    return { action: "wait", reasons, notes, failures };
   }
-  return { action: "advance", reasons, notes };
+  return { action: "advance", reasons, notes, failures };
 }
 
 /** @param {Probe | undefined} p */
