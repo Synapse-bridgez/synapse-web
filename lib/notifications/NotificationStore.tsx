@@ -27,6 +27,11 @@ const MAX_NOTIFICATIONS = 50;
 const MAX_DISMISSED_IDS = 200;
 const STORAGE_KEY = "synapse-notifications";
 const DISMISSED_STORAGE_KEY = `${STORAGE_KEY}-dismissed`;
+const FUTURE_TIMESTAMP_TOLERANCE_MS = 60_000;
+
+function isFutureTimestamp(timestamp: number): boolean {
+  return timestamp > Date.now() + FUTURE_TIMESTAMP_TOLERANCE_MS;
+}
 
 function persistNotifications(notifications: AppNotification[]): void {
   if (typeof window === "undefined") return;
@@ -104,6 +109,12 @@ function reducer(state: State, action: Action): State {
       if (state.seenEventIds.has(action.eventId)) return state;
       const seen = new Set<string>(state.seenEventIds);
       seen.add(action.eventId);
+      if (isFutureTimestamp(action.notification.timestamp)) {
+        console.warn(
+          `Rejecting notification with future timestamp: ${action.notification.timestamp}`,
+        );
+        return { ...state, seenEventIds: seen };
+      }
       const id = action.notification.id;
       if (id && state.dismissedIds.includes(id)) {
         return { ...state, seenEventIds: seen };
@@ -130,35 +141,6 @@ function reducer(state: State, action: Action): State {
     }
     case "CLEAR_ALL":
       return { ...state, notifications: [] };
->>>> End of search/replace block
-
-<<<<<<< SEARCH
-  const [state, dispatch] = useReducer(reducer, {
-    notifications: loadPersistedNotifications(),
-    seenEventIds: new Set<string>(),
-  });
-
-  // Persist to storage after every change, but never lose the in-memory state
-  // when the write throws (quota exceeded, private mode, etc.).
-  useEffect(() => {
-    persistNotifications(state.notifications);
-  }, [state.notifications]);
-=======
-  const [state, dispatch] = useReducer(reducer, {
-    notifications: loadPersistedNotifications(),
-    seenEventIds: new Set<string>(),
-    dismissedIds: loadDismissedIds(),
-  });
-
-  // Persist to storage after every change, but never lose the in-memory state
-  // when the write throws (quota exceeded, private mode, etc.).
-  useEffect(() => {
-    persistNotifications(state.notifications);
-  }, [state.notifications]);
-
-  useEffect(() => {
-    persistDismissedIds(state.dismissedIds);
-  }, [state.dismissedIds]);
     default:
       return state;
   }
@@ -213,6 +195,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, {
     notifications: loadPersistedNotifications(),
     seenEventIds: new Set<string>(),
+    dismissedIds: loadDismissedIds(),
   });
 
   // Persist to storage after every change, but never lose the in-memory state
@@ -220,6 +203,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     persistNotifications(state.notifications);
   }, [state.notifications]);
+
+  useEffect(() => {
+    persistDismissedIds(state.dismissedIds);
+  }, [state.dismissedIds]);
 
   const events = useSorobanEvents();
 
@@ -261,20 +248,23 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((id: string) => dispatch({ type: "DISMISS", id }), []);
   const clearAll = useCallback(() => dispatch({ type: "CLEAR_ALL" }), []);
 
-  const notifications = useMemo(() => state.notifications, [state.notifications]);
   const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications],
+    () => state.notifications.filter((n) => !n.read).length,
+    [state.notifications],
   );
 
   const value = useMemo<NotificationContextValue>(
-    () => ({ notifications, unreadCount, markAllRead, dismiss, clearAll }),
-    [notifications, unreadCount, markAllRead, dismiss, clearAll],
+    () => ({
+      notifications: state.notifications,
+      unreadCount,
+      markAllRead,
+      dismiss,
+      clearAll,
+    }),
+    [state.notifications, unreadCount, markAllRead, dismiss, clearAll],
   );
 
   return (
-    <NotificationContext.Provider value={value}>
-      {children}
-    </NotificationContext.Provider>
+    <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>
   );
 }
