@@ -178,3 +178,8 @@ GitHub Actions runs lint, typecheck, tests, build, and the initial-route JavaScr
 Configure `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` as GitHub environment secrets for `preview`, `staging`, and `production`. Pushes to a `staging` branch run the full quality gate and deploy using the `staging` environment's `NEXT_PUBLIC_CONTRACT_ID` and `NEXT_PUBLIC_SOROBAN_RPC_URL` variables. To promote a verified staging revision, manually dispatch the deployment workflow from `staging`; it reruns the quality gate and waits at the `production` environment. Add required reviewers to that GitHub environment to enforce approval; keep production contract and RPC values sc
 
 /* … truncated 3983 chars — edit only what you need near the top … */
+
+## Handsoff notes
+
+<!-- handsoff-issue-719 -->
+- #719: Report the actual failure when the Soroban event stream disconnects
