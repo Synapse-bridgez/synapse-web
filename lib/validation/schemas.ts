@@ -59,6 +59,18 @@ export function isValidStellarAddress(value: string): boolean {
   return crc16xmodem(payload) === checksum;
 }
 
+/**
+ * Validate a Stellar contract strkey (`C...`), verifying the CRC16-XModem
+ * checksum. Reuses the shared strkey decoding logic above.
+ */
+export function isValidContractId(value: string): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length !== 56) return false;
+  if (!/^C[A-Z2-7]{55}$/.test(trimmed)) return false;
+  return isValidStellarAddress(trimmed);
+}
+
 /** Zod schema for a required, checksum-valid Stellar address. */
 export const stellarAddressSchema = z
   .string()
