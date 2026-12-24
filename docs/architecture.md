@@ -40,6 +40,7 @@ components/
   transactions/     TransactionsTab, TxTable, TxDetailModal
   admin/            AdminTab (AdminCard + ConfirmDialog)
   docs/             DocsTab — in-app ABI reference
+  notifications/    NotificationCenter (bell + panel), NotificationItem
   ui/               ActionButton, Badge, ConfirmDialog, CopyButton, Field,
                     Panel, SorobanTip, TabErrorBoundary, Toast
 lib/
@@ -54,6 +55,8 @@ lib/
                     SorobanProvider.tsx, transactionMerge.ts,
                     useLiveTransactions.ts, useLiveContractInfo.ts,
                     useSorobanStatus.ts
+  notifications/    NotificationStore.tsx (provider, reducer, persistence)
+  toast/            toastQueue.ts (shared toast queue)
 docs/               Documentation-site source (Markdown)
 scripts/docs/       Documentation-site build (no framework, no new deps)
 e2e/                Playwright specs
@@ -102,7 +105,6 @@ the source they read or write: `readSelectedContractFromStorage()` and
 `readSelectedContractFromUrl()` and `writeSelectedContractToUrl()` for the
 `?contract=` query parameter, and `useSelectedContractState()` for the React
 state shared by `SorobanProvider`, `ContractSwitcher` and `ContractOption`.
-=======
 
 ## Data flow
 
@@ -130,10 +132,23 @@ SorobanProvider (lib/soroban/SorobanProvider.tsx)
   │                      ▼
   │                    ContractInfoPanel
   │
+  ├── useSorobanEvents() ──> NotificationProvider (NotificationStore.tsx)
+  │                             │  TransactionRegistered / StatusChanged events
+  │                             │  become notifications, deduplicated by event id
+  │                             │  and saved to localStorage
+  │                             ▼
+  │                           useNotifications() ──> NotificationCenter
+  │
   └── useSorobanHealth() ──> useSorobanStatus()
                                │  derives connection status + failover state
                                ▼
                              footer status indicator
+
+Shell, CopyButton ──> useToast() ──> toastQueue (lib/toast/toastQueue.ts)
+                                       │  dedupes, ranks by priority, caps the
+                                       │  visible stack, auto-dismisses
+                                       ▼
+                                     ToastProvider ──> toast stack
 
 WalletProvider.address ──> invokeContract() ──> TransactionBuilder
                                                -> signTransaction (extension)
@@ -146,7 +161,20 @@ Read-only paths (`simulateContractCall`) build the same transaction and call
 but never a signature. `useLiveContractInfo` uses that same read-only path to
 read `health()` and `version()` from the contract, with the ABI served from
 `getCachedContractAbi()`.
-=======
+
+### Notifications and toasts
+
+These are two separate paths. Contract events never produce toasts, and toasts
+never appear in the notification center.
+
+- **Notifications** are a history of contract activity. `NotificationProvider`,
+  mounted in `components/Shell.tsx`, turns transaction events from
+  `SorobanProvider` into entries that stay in the `NotificationCenter` bell panel
+  until dismissed or cleared. It keeps the newest 50, across reloads.
+- **Toasts** are short-lived feedback on something the user just did, such as
+  connecting a wallet or copying a value. Components call `useToast()`, which
+  pushes to the shared `toastQueue`; `ToastProvider` in `app/layout.tsx`
+  subscribes to the queue and renders it. Toasts are held in memory only.
 
 ## Mock data and the live path
 

@@ -73,7 +73,13 @@ export function DashboardTab({ loading = false, error }: DashboardTabProps = {})
       statCards: <StatCards txs={txs} />,
       pipeline: <Pipeline txs={txs} />,
       health: <HealthWidget />,
-      contractInfoPanel: <ContractInfoPanel info={contractInfo} />,
+      contractInfoPanel: (
+        <ContractInfoPanel
+          info={contractInfo}
+          error={contractInfo?.error}
+          onRetry={contractInfo?.refresh}
+        />
+      ),
       recentTxTable: <RecentTxTable txs={txs} onSelect={setSelected} />,
     }),
     [txs, contractInfo]
