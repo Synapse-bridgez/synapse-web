@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { TxTimeline } from "./TxTimeline";
+import { TxTimeline, type TxTimelineEvent } from "./TxTimeline";
 
 describe("TxTimeline", () => {
   it("renders the empty state when there are no events", () => {
@@ -96,5 +96,30 @@ describe("TxTimeline", () => {
     );
 
     expect(screen.getByText(/in previous stage/)).toBeInTheDocument();
+  });
+
+  it("rebuilds the layout only when the events change", () => {
+    let reads = 0;
+    const makeEvents = (): TxTimelineEvent[] => [
+      {
+        status: "PENDING",
+        get timestamp() {
+          reads += 1;
+          return 1000;
+        },
+      },
+    ];
+    const events = makeEvents();
+
+    const { rerender } = render(<TxTimeline events={events} />);
+    const readsPerLayout = reads;
+    expect(readsPerLayout).toBeGreaterThan(0);
+
+    rerender(<TxTimeline events={events} inProgress />);
+    expect(screen.getByText(/in progress/)).toBeInTheDocument();
+    expect(reads).toBe(readsPerLayout);
+
+    rerender(<TxTimeline events={makeEvents()} inProgress />);
+    expect(reads).toBe(readsPerLayout * 2);
   });
 });

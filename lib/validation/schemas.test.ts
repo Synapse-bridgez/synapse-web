@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isValidStellarAddress, stellarAddressSchema } from "./schemas";
+import { isValidStellarAddress, stellarAddressSchema, transactionRowSchema } from "./schemas";
 
 const VALID_FORMAT_BAD_CHECKSUM = "G" + "A".repeat(55);
 
@@ -49,5 +49,21 @@ describe("isValidStellarAddress", () => {
     const overLong = "G" + "A".repeat(1000);
     expect(isValidStellarAddress(overLong)).toBe(false);
     expect(stellarAddressSchema.safeParse(overLong).success).toBe(false);
+  });
+});
+
+describe("transactionRowSchema", () => {
+  it("reports the failing field path for an invalid amount", () => {
+    const result = transactionRowSchema.safeParse({
+      amount: "not-a-number",
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const amountIssue = result.error.issues.find((issue) =>
+        issue.path.includes("amount")
+      );
+      expect(amountIssue?.path).toEqual(["amount"]);
+    }
   });
 });

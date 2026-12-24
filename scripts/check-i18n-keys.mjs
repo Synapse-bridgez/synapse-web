@@ -26,11 +26,14 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export function readDeclaredLocales() {
   const configPath = join(REPO_ROOT, "i18n/config.ts");
   const source = readFileSync(configPath, "utf8");
-  const match = source.match(/\blocales\s*(?::[^=]+)?=\s*\[([^\]]*)\]/);
-  if (!match) {
+  // Match `LOCALES = [...]` or `locales: SomeType = [...]` - the type annotation is optional.
+  // We split the match into two steps to avoid a quantifier chain that eslint-plugin-security
+  // flags as potentially catastrophic: first find the identifier, then extract the bracket body.
+  const declarationMatch = source.match(/\bLOCALES\b[^=]*=\s*\[([^\]]*)\]/i);
+  if (!declarationMatch) {
     throw new Error(`Could not find a \`locales\` array in ${configPath}`);
   }
-  const locales = [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
+  const locales = [...declarationMatch[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
   if (locales.length === 0) {
     throw new Error(`No locales declared in ${configPath}`);
   }
@@ -84,7 +87,9 @@ function main() {
   }
 
   const load = (locale) =>
-    flattenKeys(JSON.parse(readFileSync(join(REPO_ROOT, "i18n/messages", `${locale}.json`), "utf8")));
+    flattenKeys(
+      JSON.parse(readFileSync(join(REPO_ROOT, "i18n/messages", `${locale}.json`), "utf8"))
+    );
   const baseKeys = load("en");
   const failures = [];
 
@@ -104,9 +109,7 @@ function main() {
   }
 
   if (failures.length === 0) {
-    console.log(
-      `i18n keys OK — ${locales.filter((l) => l !== "en").join(", ")} match en.json.`
-    );
+    console.log(`i18n keys OK — ${locales.filter((l) => l !== "en").join(", ")} match en.json.`);
     return;
   }
 

@@ -50,7 +50,9 @@ describe("ServiceWorkerRegistrar", () => {
     const register = vi.fn(() => Promise.resolve({} as ServiceWorkerRegistration));
     setupSW(register);
 
-    await act(async () => { renderRegistrar(); });
+    await act(async () => {
+      renderRegistrar();
+    });
 
     expect(register).toHaveBeenCalledWith("/sw.js");
   });
@@ -58,7 +60,9 @@ describe("ServiceWorkerRegistrar", () => {
   it("does NOT warn on a successful registration", async () => {
     setupSW(() => Promise.resolve({} as ServiceWorkerRegistration));
 
-    await act(async () => { renderRegistrar(); });
+    await act(async () => {
+      renderRegistrar();
+    });
 
     expect(warnSpy).not.toHaveBeenCalled();
   });
@@ -66,7 +70,9 @@ describe("ServiceWorkerRegistrar", () => {
   it("logs a warning that includes the error message when registration fails", async () => {
     setupSW(() => Promise.reject(new Error("Failed to fetch /sw.js")));
 
-    await act(async () => { renderRegistrar(); });
+    await act(async () => {
+      renderRegistrar();
+    });
 
     expect(warnSpy).toHaveBeenCalledOnce();
     const [msg] = warnSpy.mock.calls[0]!;
@@ -74,10 +80,28 @@ describe("ServiceWorkerRegistrar", () => {
     expect(msg).toMatch(/Failed to fetch \/sw\.js/);
   });
 
+  it("passes the original error object and the script path to console.warn", async () => {
+    const error = new DOMException("Failed to register a ServiceWorker", "SecurityError");
+    setupSW(() => Promise.reject(error));
+
+    await act(async () => {
+      renderRegistrar();
+    });
+
+    expect(warnSpy).toHaveBeenCalledOnce();
+    const [msg, details] = warnSpy.mock.calls[0]!;
+    expect(msg).toContain("/sw.js");
+    expect(details).toEqual({ scriptPath: "/sw.js", error });
+    // Same reference, not a copy or a string, so devtools can expand it.
+    expect((details as { error: unknown }).error).toBe(error);
+  });
+
   it("includes a human-readable hint about HTTPS in the warning", async () => {
     setupSW(() => Promise.reject(new Error("SecurityError")));
 
-    await act(async () => { renderRegistrar(); });
+    await act(async () => {
+      renderRegistrar();
+    });
 
     const [msg] = warnSpy.mock.calls[0]!;
     expect(msg).toMatch(/HTTPS/i);
@@ -87,7 +111,9 @@ describe("ServiceWorkerRegistrar", () => {
     // Some browsers reject with a plain string rather than an Error object.
     setupSW(() => Promise.reject("quota exceeded"));
 
-    await act(async () => { renderRegistrar(); });
+    await act(async () => {
+      renderRegistrar();
+    });
 
     expect(warnSpy).toHaveBeenCalledOnce();
     const [msg] = warnSpy.mock.calls[0]!;
@@ -98,7 +124,9 @@ describe("ServiceWorkerRegistrar", () => {
     removeSW();
 
     await expect(
-      act(async () => { renderRegistrar(); })
+      act(async () => {
+        renderRegistrar();
+      })
     ).resolves.not.toThrow();
 
     expect(warnSpy).not.toHaveBeenCalled();
@@ -109,7 +137,9 @@ describe("ServiceWorkerRegistrar", () => {
     setupSW(register);
 
     const { rerender } = renderRegistrar();
-    await act(async () => { rerender(<ServiceWorkerRegistrar />); });
+    await act(async () => {
+      rerender(<ServiceWorkerRegistrar />);
+    });
 
     // useEffect with [] dependency runs only once.
     expect(register).toHaveBeenCalledTimes(1);

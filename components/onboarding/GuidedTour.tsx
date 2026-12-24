@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TourControls } from "@/components/onboarding/TourControls";
 import { BG2, BORDER, DIM, MONO, TEXT } from "@/lib/constants";
 import { announce } from "@/lib/a11y/announce";
+import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
 
 const SEEN_KEY = "synapse:guided-tour-seen";
 
@@ -34,6 +35,7 @@ const subscribe = () => () => {};
 
 export function GuidedTour({ reopenSignal = 0 }: { reopenSignal?: number }) {
   const seen = useSyncExternalStore(subscribe, readSeen, () => true);
+  const reducedMotion = useReducedMotion();
   const [dismissed, setDismissed] = useState(false);
   const [reopened, setReopened] = useState(false);
   const [step, setStep] = useState(0);
@@ -108,6 +110,7 @@ export function GuidedTour({ reopenSignal = 0 }: { reopenSignal?: number }) {
         alignItems: "center",
         justifyContent: "center",
         background: "rgba(0,0,0,0.6)",
+        transition: reducedMotion ? "none" : "background 200ms ease",
       }}
     >
       {/* Visually hidden live region — assertive announcements from announce()
@@ -136,6 +139,7 @@ export function GuidedTour({ reopenSignal = 0 }: { reopenSignal?: number }) {
           flexDirection: "column",
           gap: 16,
           fontFamily: MONO,
+          transition: reducedMotion ? "none" : "transform 200ms ease, opacity 200ms ease",
         }}
       >
         <div style={{ color: DIM, fontSize: 11 }}>

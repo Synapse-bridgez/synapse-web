@@ -32,7 +32,15 @@ function formatXlm(value: number): string {
   return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 7 });
 }
 
-export function ContractInfoPanel({ info }: { info: ContractInfo }) {
+interface ContractInfoPanelProps {
+  info: ContractInfo;
+  /** Set when the contract lookup failed, as opposed to returning no data. */
+  error?: Error | null;
+  /** Re-runs the failed lookup. */
+  onRetry?: () => void;
+}
+
+export function ContractInfoPanel({ info, error, onRetry }: ContractInfoPanelProps) {
   const { address, network, lastSubmittedAt } = useWallet();
   const [balance, setBalance] = useState<BalanceState>({ status: "idle" });
 
@@ -91,19 +99,43 @@ export function ContractInfoPanel({ info }: { info: ContractInfo }) {
     };
   }, [address, network, lastSubmittedAt, loadBalance]);
 
-  const rows: [string, string][] = [
-    ["version", info.version],
-    ["network", info.network],
-    ["address", info.address],
-    ["admin", info.admin],
-    ["relay signer", info.relay_signer],
-    ["health", info.health],
-  ];
+  // After a failed lookup `info` only holds placeholder values, so they are
+  // not shown. The wallet balance comes from Horizon and stays visible.
+  const rows: [string, string][] = error
+    ? []
+    : [
+        ["version", info.version],
+        ["network", info.network],
+        ["address", info.address],
+        ["admin", info.admin],
+        ["relay signer", info.relay_signer],
+        ["health", info.health],
+      ];
 
   const lowBalance = balance.status === "ok" && balance.xlm < LOW_BALANCE_THRESHOLD_XLM;
 
   return (
     <Panel title="CONTRACT INFO">
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center gap-3 p-8 text-center"
+        >
+          <h2 className="text-lg font-semibold">Unable to load contract info</h2>
+          <p className="text-sm text-muted-foreground" style={{ wordBreak: "break-word" }}>
+            {error.message}
+          </p>
+          {onRetry && (
+            <button
+              type="button"
+              className="rounded-md border px-3 py-1.5 text-sm"
+              onClick={onRetry}
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <tbody>
           {rows.map(([k, v]) => (

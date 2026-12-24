@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { selectContract } from "../../lib/soroban/contractSelection";
 import { enqueueToast } from "../../lib/toast/toastQueue";
 import { resolveSelectedContract } from "../../lib/soroban/contractSelection";
+import { announce } from "../../lib/a11y/announce";
 
 export interface ContractOption {
   id: string;
@@ -42,13 +43,13 @@ export function ContractSwitcher({
         return;
       }
       onSelect(id);
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : `Failed to load contract ${id}. Selection reverted.`;
-      setError(message);
-      enqueueToast({ type: "error", message });
+      const selected = contracts.find((contract) => contract.id === id);
+      announce(`Selected contract ${selected?.name ?? id}`);
+    } catch {
+      enqueueToast({
+        type: "error",
+        message: `Failed to load contract ${id}. Selection reverted.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -62,7 +63,7 @@ export function ContractSwitcher({
           not be found.
         </p>
         <select
-          aria-label="Select a contract"
+          aria-label="Select contract"
           value=""
           disabled={pendingId !== null}
           onChange={(event) => {
@@ -88,33 +89,24 @@ export function ContractSwitcher({
   }
 
   const selectedId = selection.contract?.id ?? "";
+  const selectedName =
+    selection.contract?.name ?? selection.contract?.id ?? "No contract selected";
 
   return (
-    <div className="contract-switcher-wrapper">
-      <select
-        className="contract-switcher"
-        aria-label="Select a contract"
-        value={selectedId}
-        disabled={pendingId !== null}
-        onChange={(event) => {
-          void handleSelect(event.target.value);
-        }}
-      >
-        {selection.status === "none" && !selection.contract ? (
-          <option value="" disabled>
-            No contracts available
-          </option>
-        ) : null}
-        {contracts.map((contract) => (
-          <option key={contract.id} value={contract.id}>
-            {contract.name ?? contract.id}
-          </option>
-        ))}
-      </select>
-      {error ? (
-        <p className="contract-switcher__error" role="alert">
-          {error}
-        </p>
+    <select
+      className="contract-switcher"
+      aria-label={`Select contract (current: ${selectedName})`}
+      aria-expanded={pendingId !== null}
+      value={selectedId}
+      disabled={pendingId !== null}
+      onChange={(event) => {
+        void handleSelect(event.target.value);
+      }}
+    >
+      {selection.status === "none" && !selection.contract ? (
+        <option value="" disabled>
+          No contracts available
+        </option>
       ) : null}
     </div>
   );

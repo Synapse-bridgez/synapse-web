@@ -2,6 +2,9 @@
 
 import { useEffect } from "react";
 
+/** Path of the service worker script registered by the app shell. */
+export const SERVICE_WORKER_PATH = "/sw.js";
+
 /**
  * Registers /sw.js as the app's service worker.
  *
@@ -21,14 +24,18 @@ export function ServiceWorkerRegistrar(): null {
       return;
     }
 
-    navigator.serviceWorker.register("/sw.js").catch((err: unknown) => {
+    navigator.serviceWorker.register(SERVICE_WORKER_PATH).catch((err: unknown) => {
       // Only warn — never throw. A failed SW registration means no offline
-      // support, but the app keeps working from the network.
+      // support, but the app keeps working from the network. The raw error
+      // object is passed through (not just its message) so devtools can show
+      // its type, stack and cause.
       const message = err instanceof Error ? err.message : String(err);
       console.warn(
         "[ServiceWorker] Registration failed. Offline support is unavailable.\n" +
+          `  Script: ${SERVICE_WORKER_PATH}\n` +
           `  Reason: ${message}\n` +
-          "  Check that /sw.js is reachable and that the page is served over HTTPS (or localhost).",
+          `  Check that ${SERVICE_WORKER_PATH} is reachable and that the page is served over HTTPS (or localhost).`,
+        { scriptPath: SERVICE_WORKER_PATH, error: err }
       );
     });
   }, []);

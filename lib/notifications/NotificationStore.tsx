@@ -42,7 +42,7 @@ function persistNotifications(notifications: AppNotification[]): void {
     // The in-memory store is NOT cleared — notifications remain visible for the session.
     console.warn(
       `Failed to persist notifications to ${STORAGE_KEY}:`,
-      error instanceof Error ? error.message : String(error),
+      error instanceof Error ? error.message : String(error)
     );
   }
 }
@@ -50,10 +50,7 @@ function persistNotifications(notifications: AppNotification[]): void {
 function persistDismissedIds(ids: string[]): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(
-      DISMISSED_STORAGE_KEY,
-      JSON.stringify(ids.slice(-MAX_DISMISSED_IDS)),
-    );
+    localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(ids.slice(-MAX_DISMISSED_IDS)));
   } catch {
     // Storage write failed (quota exceeded, private mode, etc.).
     // Dismissals still apply for the current session.
@@ -84,7 +81,7 @@ function loadPersistedNotifications(): AppNotification[] {
     if (!Array.isArray(parsed)) return [];
     const dismissed = new Set(loadDismissedIds());
     return (parsed as AppNotification[]).filter(
-      (n) => !n || typeof n.id !== "string" || n.id.length === 0 || !dismissed.has(n.id),
+      (n) => !n || typeof n.id !== "string" || n.id.length === 0 || !dismissed.has(n.id)
     );
   } catch {
     return [];
@@ -103,6 +100,16 @@ type Action =
   | { type: "DISMISS"; id: string }
   | { type: "CLEAR_ALL" };
 
+function createInitialState(): State {
+  const notifications = loadPersistedNotifications();
+  return {
+    notifications,
+    // Seed with restored ids so replayed events do not duplicate rows after a reload.
+    seenEventIds: new Set(notifications.map((n) => n?.id).filter(Boolean)),
+    dismissedIds: loadDismissedIds(),
+  };
+}
+
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "ADD": {
@@ -120,17 +127,18 @@ function reducer(state: State, action: Action): State {
         return { ...state, seenEventIds: seen };
       }
       const next = [action.notification, ...state.notifications].slice(0, MAX_NOTIFICATIONS);
-      return { notifications: next, seenEventIds: seen };
+      return { ...state, notifications: next, seenEventIds: seen };
     }
     case "MARK_ALL_READ":
       return {
         ...state,
-        notifications: state.notifications.map((n) => ({ ...n, read: true })),
+        // Keep already-read items referentially stable so memoized rows skip rendering.
+        notifications: state.notifications.map((n) => (n.read ? n : { ...n, read: true })),
       };
     case "DISMISS": {
       const dismissedIds = action.id
         ? [...state.dismissedIds.filter((id) => id !== action.id), action.id].slice(
-            -MAX_DISMISSED_IDS,
+            -MAX_DISMISSED_IDS
           )
         : state.dismissedIds;
       return {
@@ -178,9 +186,7 @@ export function useNotifications() {
  * const unreadCount = useNotificationSelector((s) => s.unreadCount);
  * const notifications = useNotificationSelector((s) => s.notifications);
  */
-export function useNotificationSelector<T>(
-  selector: (state: NotificationContextValue) => T,
-): T {
+export function useNotificationSelector<T>(selector: (state: NotificationContextValue) => T): T {
   const state = useContext(NotificationContext);
   return selector(state);
 }
@@ -192,11 +198,7 @@ function statusLabel(status?: string): string {
 }
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, {
-    notifications: loadPersistedNotifications(),
-    seenEventIds: new Set<string>(),
-    dismissedIds: loadDismissedIds(),
-  });
+  const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
 
   // Persist to storage after every change, but never lose the in-memory state
   // when the write throws (quota exceeded, private mode, etc.).
@@ -248,23 +250,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((id: string) => dispatch({ type: "DISMISS", id }), []);
   const clearAll = useCallback(() => dispatch({ type: "CLEAR_ALL" }), []);
 
-  const unreadCount = useMemo(
-    () => state.notifications.filter((n) => !n.read).length,
-    [state.notifications],
-  );
+  const notifications = useMemo(() => state.notifications, [state.notifications]);
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
   const value = useMemo<NotificationContextValue>(
-    () => ({
-      notifications: state.notifications,
-      unreadCount,
-      markAllRead,
-      dismiss,
-      clearAll,
-    }),
-    [state.notifications, unreadCount, markAllRead, dismiss, clearAll],
+    () => ({ notifications, unreadCount, markAllRead, dismiss, clearAll }),
+    [notifications, unreadCount, markAllRead, dismiss, clearAll]
   );
 
-  return (
-    <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>
-  );
+  return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;
 }

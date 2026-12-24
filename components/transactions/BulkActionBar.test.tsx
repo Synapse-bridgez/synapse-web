@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BulkActionBar, type BulkActionItem } from "./BulkActionBar";
+import { toast } from "@/lib/toast/toastQueue";
 
 type RunResult = { ok: boolean; skipped?: boolean; message?: string };
 
@@ -195,5 +196,91 @@ describe("BulkActionBar", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
     expect(screen.getByText(/Each item requires its own wallet signature/)).toBeInTheDocument();
+  });
+
+  describe("failure feedback", () => {
+    beforeEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("queues an error toast naming the action and reason, and keeps the selection", async () => {
+      const user = userEvent.setup();
+      const errorSpy = vi.spyOn(toast, "error");
+      const onClearSelection = vi.fn();
+      const onComplete = vi.fn();
+
+      render(
+        <BulkActionBar
+          actionLabel="Fail transaction"
+          selectedIds={["a", "b"]}
+          onRunItem={async (id) => {
+            if (id === "b") throw new Error("Batch request failed: 503");
+            return { ok: true };
+          }}
+          onClearSelection={onClearSelection}
+          onComplete={onComplete}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: "Run on 2 selected" }));
+      await waitFor(() => expect(onComplete).toHaveBeenCalled());
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const [message] = errorSpy.mock.calls[0]!;
+      expect(message).toContain("Fail transaction");
+      expect(message).toContain("Batch request failed: 503");
+      expect(onClearSelection).not.toHaveBeenCalled();
+      // The bar is usable again for a retry.
+      expect(screen.getByRole("button", { name: "Run on 2 selected" })).toBeEnabled();
+    });
+
+    it("reports a batch-level error instead of rejecting unhandled, and recovers", async () => {
+      const user = userEvent.setup();
+      const errorSpy = vi.spyOn(toast, "error");
+      const onClearSelection = vi.fn();
+
+      render(
+        <BulkActionBar
+          actionLabel="Retry"
+          selectedIds={["a"]}
+          getLabel={() => {
+            throw new Error("label lookup exploded");
+          }}
+          onRunItem={async () => ({ ok: true })}
+          onClearSelection={onClearSelection}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: "Run on 1 selected" }));
+
+      await waitFor(() =>
+        expect(errorSpy).toHaveBeenCalledWith("Retry failed: label lookup exploded")
+      );
+      expect(onClearSelection).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Run on 1 selected" })).toBeEnabled();
+    });
+
+    it("clears the selection and shows no error toast after a clean run", async () => {
+      const user = userEvent.setup();
+      const errorSpy = vi.spyOn(toast, "error");
+      const onClearSelection = vi.fn();
+      const onComplete = vi.fn();
+
+      render(
+        <BulkActionBar
+          actionLabel="Retry"
+          selectedIds={["a", "b"]}
+          onRunItem={async () => ({ ok: true })}
+          onClearSelection={onClearSelection}
+          onComplete={onComplete}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: "Run on 2 selected" }));
+      await waitFor(() => expect(onComplete).toHaveBeenCalled());
+
+      expect(onClearSelection).toHaveBeenCalledTimes(1);
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
   });
 });

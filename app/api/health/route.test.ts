@@ -23,12 +23,15 @@ const UNREACHABLE = {
 
 async function callRoute(getHealth: () => Promise<unknown>) {
   vi.resetModules();
+  const warn = vi.fn();
+  const debug = vi.fn();
   vi.doMock("@/lib/soroban/rpcHealth", () => ({ getHealth }));
+  vi.doMock("@/lib/telemetry", () => ({ logger: { warn, debug, info: vi.fn() } }));
 
   const { GET } = await import("./route");
   const response = await GET();
   const body = await response.json();
-  return { status: response.status, body, headers: response.headers };
+  return { status: response.status, body, headers: response.headers, warn, debug };
 }
 
 describe("GET /api/health", () => {
@@ -51,6 +54,34 @@ describe("GET /api/health", () => {
     expect(body.rpc.reachable).toBe(false);
     expect(body.rpc.error).toBe("connection refused");
     expect(body.dependency).toBe("rpc");
+  });
+
+  it("logs a warn line with the dependency name when the RPC probe fails", async () => {
+    const { warn } = await callRoute(async () => UNREACHABLE);
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        dependency: "rpc",
+        ok: false,
+        error: "connection refused",
+        durationMs: expect.any(Number),
+      }),
+    );
+  });
+
+  it("logs a debug line with duration when the RPC probe succeeds", async () => {
+    const { debug, warn } = await callRoute(async () => REACHABLE);
+
+    expect(debug).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        dependency: "rpc",
+        ok: true,
+        durationMs: expect.any(Number),
+      }),
+    );
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("forbids caching so an outage cannot be masked by a cached 200", async () => {

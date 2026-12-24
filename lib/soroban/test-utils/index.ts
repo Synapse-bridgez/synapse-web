@@ -19,15 +19,20 @@ import type { Transaction } from "@/lib/types";
  */
 
 /**
- * Compile-time guard that keeps mock shapes in sync with `lib/types.ts`.
- * If `Transaction` gains/loses a required field, this assertion fails to
- * type-check and CI catches the drift.
+ * Internal type-level helper; not exported. Drift between the mocks and the real
+ * types is caught by the builders' declared return types: if `Transaction` gains
+ * a required field, `buildMockTx` stops type-checking until it has a default.
  */
 type AssertAssignable<T extends U, U> = T;
 type _TransactionShapeInSync = AssertAssignable<Transaction, Transaction>;
 
 /**
- * Build a mock `Transaction` with sensible defaults.
+ * Build a mock `Transaction`: a `PENDING` 100 USDC transfer with id `mock-tx-1`.
+ *
+ * @param overrides - Fields to replace, shallow-merged over the defaults. An
+ *   explicit `undefined` replaces the default too. Not mutated.
+ * @returns A new `Transaction` on every call. `timestamp` and `created_at` are
+ *   the same `Date.now()` value; use fake timers if a test asserts on them.
  *
  * @example
  * const tx = buildMockTx({ id: "tx-42", status: "COMPLETED" });
@@ -51,7 +56,13 @@ export function buildMockTx(overrides: Partial<Transaction> = {}): Transaction {
 }
 
 /**
- * Build a mock `NormalizedSorobanEvent` with sensible defaults.
+ * Build a mock `NormalizedSorobanEvent`: a `StatusChanged` event moving
+ * `mock-tx-1` from `PENDING` to `PROCESSING` at ledger 100.
+ *
+ * @param overrides - Fields to replace, shallow-merged over the defaults. An
+ *   explicit `undefined` replaces the default too. Not mutated.
+ * @returns A new event on every call. `timestamp` is `Date.now()`, and `raw` is an
+ *   empty object cast to the RPC type, so pass your own `raw` if the code reads it.
  *
  * @example
  * const event = buildMockEvent({ type: "StatusChanged", toStatus: "COMPLETED" });
@@ -75,17 +86,32 @@ export function buildMockEvent(
 /**
  * Minimal shape of a Soroban provider context used by hooks under test.
  * Kept intentionally small so tests can override only what they need.
+ *
+ * @example
+ * const overrides: Partial<MockSorobanProviderContext> = { connected: true };
  */
 export interface MockSorobanProviderContext {
+  /** RPC endpoint. Defaults to the public testnet endpoint; never contacted. */
   rpcUrl: string;
+  /** Network passphrase. Defaults to the testnet passphrase. */
   networkPassphrase: string;
+  /** Whether a wallet is connected. Defaults to `false`; independent of `publicKey`. */
   connected: boolean;
+  /** Connected account, or `null` (the default) when there is none. */
   publicKey: string | null;
+  /** RPC call stub. Defaults to resolving `{}` for every method. */
   request: (method: string, params?: unknown) => Promise<unknown>;
 }
 
 /**
- * Build a mock Soroban provider context with sensible defaults.
+ * Build a mock Soroban provider context: testnet, with no wallet connected.
+ *
+ * Despite the `with` prefix this only returns a plain object. It does not render
+ * a React provider or take a callback, so there is nothing to clean up.
+ *
+ * @param overrides - Fields to replace, shallow-merged over the defaults. Pass
+ *   `request` to simulate RPC responses or failures. Not mutated.
+ * @returns A new `MockSorobanProviderContext` on every call.
  *
  * @example
  * const provider = withMockSorobanProvider({ connected: true, publicKey: "GABC" });

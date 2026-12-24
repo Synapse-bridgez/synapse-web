@@ -189,3 +189,45 @@ export function buildParamSchema(specs: ParamSpec[]) {
 
 /** Inferred type for a built parameter set. */
 export type ParamValues = z.infer<ReturnType<typeof buildParamSchema>>;
+
+/**
+ * Zod schema for a single transaction row.
+ *
+ * Field-level issues are attached with explicit `path` values so callers can
+ * report `field: message` instead of a generic root-level error.
+ */
+export const transactionRowSchema = z
+  .object({
+    amount: z.union([z.string(), z.number()]),
+    asset: z.string().trim().min(1, "Asset is required"),
+    destination: z.string().trim(),
+    memo: z.string().optional(),
+  })
+  .superRefine((row, ctx) => {
+    const rawAmount = typeof row.amount === "string" ? row.amount.trim() : row.amount;
+    const amount = Number(rawAmount);
+    if (rawAmount === "" || !Number.isFinite(amount)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["amount"],
+        message: "Amount must be a finite number",
+      });
+    } else if (amount <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["amount"],
+        message: "Amount must be greater than 0",
+      });
+    }
+
+    if (row.destination !== "" && !isValidStellarAddress(row.destination)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["destination"],
+        message: "Invalid Stellar address (checksum failed)",
+      });
+    }
+  });
+
+/** Inferred type for a transaction row. */
+export type TransactionRow = z.infer<typeof transactionRowSchema>;

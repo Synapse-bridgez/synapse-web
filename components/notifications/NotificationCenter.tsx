@@ -37,11 +37,13 @@ export function NotificationCenter() {
           {notifications.length === 0 ? (
             <div style={{ padding: "16px 14px", fontSize: 9, color: DIM, fontFamily: MONO }}>No notifications</div>
           ) : (
-            <div role="list">
+            <ul role="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {notifications.map((notification) => (
-                <NotificationItem key={notification.id} notification={notification} onDismiss={dismiss} />
+                <li key={notification.id}>
+                  <NotificationItem notification={notification} onDismiss={dismiss} />
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       )}

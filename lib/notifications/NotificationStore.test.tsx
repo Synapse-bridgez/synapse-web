@@ -3,7 +3,6 @@ import { act, renderHook } from "@testing-library/react";
 import { NotificationProvider, useNotifications } from "./NotificationStore";
 import type { NormalizedSorobanEvent } from "@/lib/soroban/events";
 import type { ReactNode } from "react";
-import * as storage from "@/lib/utils/storage";
 
 // Mock useSorobanEvents so we control the event stream
 const mockEvents: NormalizedSorobanEvent[] = [];
@@ -54,7 +53,12 @@ describe("NotificationStore reducer via provider", () => {
 
   it("adds a TransactionRegistered event as a notification", () => {
     mockEvents.push(
-      makeEvent({ id: "evt-reg", type: "TransactionRegistered", fromStatus: undefined, toStatus: undefined })
+      makeEvent({
+        id: "evt-reg",
+        type: "TransactionRegistered",
+        fromStatus: undefined,
+        toStatus: undefined,
+      })
     );
     const { result } = renderHook(() => useNotifications(), { wrapper });
     expect(result.current.notifications[0]!.type).toBe("registered");
@@ -141,7 +145,7 @@ describe("NotificationStore reducer via provider", () => {
   });
 
   it("caps the stored dismissed id list", () => {
-    const setItemSpy = vi.spyOn(storage, "setItem");
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
     mockEvents.push(makeEvent({ id: "evt-cap-dismiss" }));
     const { result } = renderHook(() => useNotifications(), { wrapper });
 

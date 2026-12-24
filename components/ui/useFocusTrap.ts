@@ -1,112 +1,65 @@
-"use client";
-
-import { useEffect, useRef, type RefObject } from "react";
-
-export interface UseFocusTrapOptions {
-  enabled?: boolean;
-  onEscape?: () => void;
-  autoFocus?: boolean;
-  initialFocusRef?: RefObject<HTMLElement | null>;
-  returnFocus?: boolean;
-}
-
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { useEffect, useRef } from 'react';
 
 /**
- * Reusable focus trap and keyboard navigation hook for modals, dialogs, and overlays.
- * Handles:
- * - Trapping Tab / Shift+Tab navigation within the container
- * - Auto-focusing first element or designated initialFocusRef on mount
- * - Restoring focus to the previously active element on unmount
- * - Triggering onEscape callback on Escape key press
+ * Traps keyboard focus within the returned container ref while mounted.
+ * Tab / Shift+Tab cycle through focusable descendants.
  */
-export function useFocusTrap<T extends HTMLElement = HTMLDivElement>(
-  containerRef: RefObject<T | null>,
-  options: UseFocusTrapOptions = {}
-) {
-  const {
-    enabled = true,
-    onEscape,
-    autoFocus = true,
-    initialFocusRef,
-    returnFocus = true,
-  } = options;
-
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+export function useFocusTrap<T extends HTMLElement = HTMLElement>() {
+  const containerRef = useRef<T | null>(null);
 
   useEffect(() => {
-    if (!enabled) return;
+    const container = containerRef.current;
+    if (!container) return;
 
-    if (returnFocus && typeof document !== "undefined") {
-      previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
-    }
+    // Capture the element that had focus before the trap engaged so we can
+    // return the user to their place in the page when the trap unmounts.
+    const previouslyFocused = document.activeElement as HTMLElement | null;
 
-    if (autoFocus && containerRef.current) {
-      if (initialFocusRef?.current) {
-        initialFocusRef.current.focus();
-      } else {
-        const focusable = containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-        if (focusable.length > 0) {
-          focusable[0]!.focus();
-        } else {
-          containerRef.current.focus();
-        }
-      }
-    }
+    const getFocusable = (): HTMLElement[] => {
+      const selector =
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+      return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+        (el) => el.offsetParent !== null || el === document.activeElement
+      );
+    };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!enabled || !containerRef.current) return;
+      if (event.key !== 'Tab') return;
 
-      if (event.key === "Escape") {
-        if (onEscape) {
-          event.preventDefault();
-          onEscape();
-        }
+      const focusable = getFocusable();
+      if (focusable.length === 0) {
+        event.preventDefault();
         return;
       }
 
-      if (event.key === "Tab") {
-        const focusable = containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-        if (focusable.length === 0) {
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (event.shiftKey) {
+        if (active === first || !container.contains(active)) {
           event.preventDefault();
-          return;
+          last.focus();
         }
-
-        const firstElement = focusable[0];
-        const lastElement = focusable[focusable.length - 1];
-
-        if (event.shiftKey) {
-          if (
-            document.activeElement === firstElement ||
-            !containerRef.current.contains(document.activeElement)
-          ) {
-            event.preventDefault();
-            lastElement!.focus();
-          }
-        } else {
-          if (
-            document.activeElement === lastElement ||
-            !containerRef.current.contains(document.activeElement)
-          ) {
-            event.preventDefault();
-            firstElement!.focus();
-          }
+      } else {
+        if (active === last || !container.contains(active)) {
+          event.preventDefault();
+          first.focus();
         }
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
+    container.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      if (returnFocus && previouslyFocusedRef.current) {
-        previouslyFocusedRef.current.focus();
+      container.removeEventListener('keydown', handleKeyDown);
+      // Restore focus only after the trap has been torn down so the trigger
+      // element is not immediately re-trapped by the still-active listener.
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
       }
     };
-  }, [enabled, onEscape, autoFocus, initialFocusRef, returnFocus, containerRef]);
+  }, []);
 
-  return {
-    previouslyFocusedElement: previouslyFocusedRef.current,
-  };
+  return containerRef;
 }

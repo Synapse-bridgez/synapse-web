@@ -31,7 +31,7 @@ vi.mock("@/lib/config", () => ({
 }));
 
 vi.mock("@/lib/soroban/useLiveTransactions", () => ({
-  useLiveTransactions: () => mocks.txs,
+  useLiveTransactions: () => ({ transactions: mocks.txs, fetchError: null, resetError: vi.fn() }),
 }));
 
 vi.mock("@/lib/wallet/WalletProvider", () => ({
@@ -197,7 +197,7 @@ describe("TransactionsTab — detail modal", () => {
     render(<TransactionsTab />);
 
     await user.click(screen.getByRole("button", { name: "row bbb" }));
-    expect(screen.getByRole("dialog", { name: "details bbb" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "details bbb" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

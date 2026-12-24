@@ -7,6 +7,8 @@
  * immediately, so a burst of 429s does not turn into a tight retry loop.
  */
 
+import { incrementCounter } from "../telemetry";
+
 export interface RateLimiterOptions {
   /** Base delay (ms) for the first backoff step. */
   baseDelayMs?: number;
@@ -16,7 +18,37 @@ export interface RateLimiterOptions {
   maxAttempts?: number;
   /** Injectable sleep so tests can use fake timers without real waiting. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * RPC endpoint URL the call targets. Included in the diagnostic logged when
+   * the call is abandoned so failures can be traced to a specific endpoint.
+   */
+  endpoint?: string;
+  /** RPC method name (e.g. `simulateTransaction`), for the same diagnostic. */
+  method?: string;
 }
+
+/**
+ * Logs a single structured line when an RPC call is abandoned. Deliberately
+ * carries only the endpoint, method and attempt count: never request
+ * arguments, wallet addresses or the error message (which can echo an
+ * account id). The error itself still reaches the caller.
+ */
+function logRetriesExhausted(
+  endpoint: string | undefined,
+  method: string | undefined,
+  attempts: number
+): void {
+  console.error("[Soroban RPC] Call abandoned after retries", {
+    endpoint: endpoint ?? "unknown",
+    method: method ?? "unknown",
+    attempts,
+  });
+}
+
+/** Shared counter name for rate limiter rejections, tagged by reason. */
+export const RATE_LIMITER_REJECTION_COUNTER = "soroban.rate_limiter.rejections";
+
+export type RateLimiterRejectionReason = "queue_full" | "timeout";
 
 const DEFAULT_BASE_DELAY_MS = 100;
 const DEFAULT_MAX_DELAY_MS = 5_000;
@@ -28,7 +60,8 @@ function defaultSleep(ms: number): Promise<void> {
 
 function isRateLimitError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const status = (error as { status?: number; statusCode?: number }).status ??
+  const status =
+    (error as { status?: number; statusCode?: number }).status ??
     (error as { statusCode?: number }).statusCode;
   if (status === 429) return true;
   const message = (error as { message?: string }).message ?? "";
@@ -119,6 +152,9 @@ export class RpcRateLimiter {
     const pending = this.queue;
     this.queue = [];
     for (const entry of pending) {
+      incrementCounter(RATE_LIMITER_REJECTION_COUNTER, {
+        reason: "timeout" satisfies RateLimiterRejectionReason,
+      });
       entry.reject(this.createLimitError());
     }
   }
@@ -145,6 +181,11 @@ export const rpcRateLimiter = new RpcRateLimiter(10, 1_000);
  * Runs `fn` under the shared rate limiter, retrying rate-limited (429)
  * failures with capped exponential backoff. After `maxAttempts` retries the
  * original error is surfaced to the caller.
+ *
+ * When the call is finally abandoned (retries exhausted or a non-retryable
+ * error) one `console.error` line is emitted naming the endpoint, method and
+ * total attempt count. Intermediate retries are not logged, and the original
+ * error is rethrown unchanged.
  */
 export async function withRateLimit<T>(
   fn: () => Promise<T>,
@@ -155,6 +196,8 @@ export async function withRateLimit<T>(
     maxDelayMs = DEFAULT_MAX_DELAY_MS,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
     sleep = defaultSleep,
+    endpoint,
+    method,
   } = options;
 
   let attempt = 0;
@@ -163,12 +206,16 @@ export async function withRateLimit<T>(
     try {
       await rpcRateLimiter.acquire();
     } catch (error) {
+      incrementCounter(RATE_LIMITER_REJECTION_COUNTER, {
+        reason: "queue_full" satisfies RateLimiterRejectionReason,
+      });
       throw error;
     }
     try {
       return await fn();
     } catch (error) {
       if (!isRateLimitError(error) || attempt >= maxAttempts) {
+        logRetriesExhausted(endpoint, method, attempt + 1);
         throw error;
       }
       const delay = computeBackoffDelay(attempt, baseDelayMs, maxDelayMs);

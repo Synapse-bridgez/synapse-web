@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractInfoPanel } from "./ContractInfoPanel";
 import type { ContractInfo } from "@/lib/types";
@@ -19,7 +19,11 @@ const info: ContractInfo = {
 const fetchMock = vi.fn();
 
 function respond(status: number, body: unknown = {}) {
-  fetchMock.mockResolvedValue({ status, ok: status >= 200 && status < 300, json: async () => body });
+  fetchMock.mockResolvedValue({
+    status,
+    ok: status >= 200 && status < 300,
+    json: async () => body,
+  });
 }
 
 describe("ContractInfoPanel", () => {
@@ -92,5 +96,27 @@ describe("ContractInfoPanel", () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith("https://horizon-testnet.stellar.org/accounts/GWALLET")
     );
+  });
+});
+
+describe("ContractInfoPanel lookup failure", () => {
+  beforeEach(() => {
+    wallet.address = null;
+  });
+
+  it("shows an error with a retry instead of contract fields", () => {
+    const onRetry = vi.fn();
+    render(<ContractInfoPanel info={info} error={new Error("rpc down")} onRetry={onRetry} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("rpc down");
+    expect(screen.queryByText("GADMIN")).not.toBeInTheDocument();
+    expect(screen.queryByText("1.2.3")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show an error when the lookup succeeded", () => {
+    render(<ContractInfoPanel info={info} error={null} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("GADMIN")).toBeInTheDocument();
   });
 });

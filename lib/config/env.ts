@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Centralised access to public environment values.
  *
@@ -29,9 +31,59 @@
  * Everything else here is internal to the config layer.
  */
 
+/** Stellar contract id: a `C...` StrKey. */
+const CONTRACT_ID_RE = /^C[0-9A-Z]{55}$/;
+
+/** Stellar public networks, with their canonical RPC endpoints. */
+export const NETWORKS = {
+  testnet: {
+    id: "testnet",
+    label: "Testnet",
+    passphrase: "Test SDF Network ; September 2015",
+    rpcUrl: "https://soroban-testnet.stellar.org",
+    explorer: "https://testnet.stellar.expert/explorer",
+  },
+  futurenet: {
+    id: "futurenet",
+    label: "Futurenet",
+    passphrase: "Test SDF Future Network ; October 2022",
+    rpcUrl: "https://rpc-futurenet.stellar.org",
+    explorer: "https://futurenet.stellar.expert/explorer",
+  },
+  local: {
+    id: "local",
+    label: "Local",
+    passphrase: "Local testnet",
+    rpcUrl: "http://localhost:8000",
+    explorer: "",
+  },
+} as const;
+
+export type NetworkId = keyof typeof NETWORKS;
+
 /**
  * Parse a boolean-ish env value. Anything other than an explicit truthy
  * string is treated as `false`, so the default is always "off".
+ */
+function readBoolean(value: string | undefined): boolean {
+  if (!value) return false;
+  const normalised = value.trim().toLowerCase();
+  return normalised === "1" || normalised === "true" || normalised === "yes" || normalised === "on";
+}
+
+/**
+ * Opt-in flag for the development profiler overlay.
+ *
+ * Defaults to `false` so the overlay does not ship in every dev session;
+ * contributors enable it by setting `NEXT_PUBLIC_PROFILER_OVERLAY=true`.
+ */
+export const PROFILER_OVERLAY_ENABLED = readBoolean(process.env.NEXT_PUBLIC_PROFILER_OVERLAY);
+
+/**
+ * Narrows an arbitrary string to a known network id.
+ *
+ * Used by the cross-validation pass, which runs over unvalidated input and so
+ * cannot assume the value is already a `NetworkId`.
  */
 export function isNetworkId(value: unknown): value is NetworkId {
   return typeof value === "string" && Object.hasOwn(NETWORKS, value);
@@ -141,10 +193,10 @@ export interface ConfigResult {
 }
 
 /**
- * Opt-in flag for the development profiler overlay.
+ * Keys a *deployed* instance must set.
  *
- * Defaults to `false` so the overlay does not ship in every dev session;
- * contributors enable it by setting `NEXT_PUBLIC_PROFILER_OVERLAY=true`.
+ * Exported so the tests and the build-time check agree on the rule instead of
+ * each restating it.
  */
 export const PRODUCTION_REQUIRED_KEYS = [
   "NEXT_PUBLIC_CONTRACT_ID",
@@ -211,38 +263,73 @@ function isPlaceholder(value: string): boolean {
   return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed));
 }
 
+/** Raised when configuration is invalid, carrying every problem at once. */
+export class ConfigError extends Error {
+  readonly issues: string[];
+  constructor(issues: string[], hint = "See .env.example for the expected variables and values.") {
+    super(
+      `Invalid environment configuration:\n${issues.map((i) => `  - ${i}`).join("\n")}\n\n${hint}`
+    );
+    this.name = "ConfigError";
+    this.issues = issues;
+  }
+}
+
+export interface AssertRequiredEnvOptions {
+  /** Keys to check. Defaults to `REQUIRED_ENV_KEYS`. */
+  requiredKeys?: readonly string[];
+  /**
+   * Example file to point the reader at for every key. Defaults to the
+   * per-key entry in `ENV_EXAMPLE_FILES`, falling back to `.env.example`.
+   */
+  envFile?: string;
+}
+
 /**
- * Fail fast at startup when a required env var is missing or still holds a
- * placeholder copied from an `.env*.example` file.
- *
- * Throws a single readable error naming every offending key and the example
- * file it is documented in. Only required keys are checked, so optional vars
- * being unset (as in CI) is not an error.
+ * Describes why a required value is unusable, or returns null when it is fine.
+ * "Missing" (not set at all) and "empty" (set to "" or whitespace) are reported
+ * separately: the fix differs, since an empty value usually means a line in
+ * `.env.local` was left blank rather than never copied over.
  */
-export function assertRequiredEnv(raw: RawEnv = process.env as RawEnv): void {
+function describeRequiredValue(value: unknown): string | null {
+  if (value === undefined || value === null) return "is missing (not set)";
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return "is empty (set, but has no value)";
+  }
+  if (isPlaceholder(value)) return "still holds a placeholder value; set a real value";
+  return null;
+}
+
+/**
+ * Fail fast at startup when a required env var is missing, empty or still
+ * holds a placeholder copied from an `.env*.example` file.
+ *
+ * Every required key is checked before throwing, so a single run reports all
+ * of them instead of one per restart. The thrown `ConfigError` names each
+ * offending key, says whether it is missing, empty or a placeholder, and
+ * points at the example file that documents it. Only required keys are
+ * checked, so optional vars being unset (as in CI) is not an error.
+ */
+export function assertRequiredEnv(
+  raw: RawEnv = process.env as RawEnv,
+  options: AssertRequiredEnvOptions = {}
+): void {
+  const { requiredKeys = REQUIRED_ENV_KEYS, envFile } = options;
   const source = (raw ?? {}) as Record<string, unknown>;
   const problems: string[] = [];
 
-  for (const key of REQUIRED_ENV_KEYS) {
-    const value = source[key];
-    const exampleFile = ENV_EXAMPLE_FILES[key] ?? ".env.example";
-
-    if (!isSet(value)) {
-      problems.push(`  - ${key} is missing (see ${exampleFile})`);
-      continue;
-    }
-
-    if (isPlaceholder(value as string)) {
-      problems.push(
-        `  - ${key} still holds a placeholder value (see ${exampleFile}); set a real value`
-      );
+  for (const key of requiredKeys) {
+    const problem = describeRequiredValue(source[key]);
+    if (problem) {
+      const exampleFile = envFile ?? ENV_EXAMPLE_FILES[key] ?? ".env.example";
+      problems.push(`${key} ${problem} (see ${exampleFile})`);
     }
   }
 
   if (problems.length > 0) {
-    throw new Error(
-      `Invalid environment configuration:\n${problems.join("\n")}\n` +
-        "Copy the relevant .env*.example file to .env.local and fill in the values."
+    throw new ConfigError(
+      problems,
+      "Copy the relevant .env*.example file to .env.local and fill in the values."
     );
   }
 }
@@ -314,4 +401,37 @@ export function loadConfig(raw: RawEnv, isProduction: boolean): ConfigResult {
     errors,
     missingForProduction,
   };
+}
+
+/**
+ * Typed, validated accessor: returns the parsed `Env` or throws a
+ * `ConfigError` listing every problem at once.
+ */
+export function getConfig(raw: RawEnv, isProduction = false): Env {
+  const result = loadConfig(raw, isProduction);
+  if (!result.ok || !result.env) {
+    throw new ConfigError(result.errors);
+  }
+  return result.env;
+}
+
+/**
+ * Read and validate `process.env`.
+ *
+ * Returns validated config, or throws a `ConfigError` listing every problem at
+ * once rather than failing on the first -- fixing config one error per CI run is
+ * miserable.
+ */
+export function readConfig(source: NodeJS.ProcessEnv = process.env): Env {
+  return getConfig(source as RawEnv, source.NODE_ENV === "production");
+}
+
+/** The effective RPC URL: the explicit override, or the network's canonical one. */
+export function resolveRpcUrl(env: Env): string {
+  return env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? NETWORKS[env.NEXT_PUBLIC_NETWORK].rpcUrl;
+}
+
+/** The configured network's metadata. */
+export function resolveNetwork(env: Env) {
+  return NETWORKS[env.NEXT_PUBLIC_NETWORK];
 }
