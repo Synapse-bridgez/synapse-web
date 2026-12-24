@@ -1,5 +1,5 @@
 "use client";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { AMBER, BG3, BORDER, DIM, MONO } from "@/lib/constants";
@@ -73,12 +73,26 @@ function hasSameRenderedData(previous: TxRowProps, next: TxRowProps) {
 }
 
 const TxRow = memo(function TxRow({ tx, onSelect }: TxRowProps) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(tx);
+    }
+  };
+
   return (
     <tr
+      role="button"
+      tabIndex={0}
+      aria-label={`View transaction ${tx.id}`}
       onClick={() => onSelect(tx)}
+      onKeyDown={handleKeyDown}
       style={rowStyleFor(tx.status)}
       onMouseEnter={(event) => (event.currentTarget.style.background = BG3)}
       onMouseLeave={(event) => (event.currentTarget.style.background = "transparent")}
+      onFocus={(event) => (event.currentTarget.style.background = BG3)}
+      onBlur={(event) => (event.currentTarget.style.background = "transparent")}
     >
       <td style={CELL_STYLE}>
         <div style={FLEX_CELL_STYLE}>
@@ -242,22 +256,20 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
         )}
       </div>
 
-      {/* md and up: full tabular grid. */}
-      <div className="hidden md:block" style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+      <div className="hidden md:block">
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
-            <tr>
+            <tr style={{ borderBottom: `1px solid ${BORDER}` }}>
               {HEADERS.map((header) => (
                 <th
                   key={header}
                   style={{
-                    padding: "4px 8px 10px",
+                    padding: "8px",
+                    textAlign: "left",
                     fontSize: 9,
                     letterSpacing: "0.1em",
                     color: DIM,
                     fontFamily: MONO,
-                    textAlign: "left",
-                    borderBottom: `1px solid ${BORDER}`,
                   }}
                 >
                   {header}
@@ -300,14 +312,15 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
           }}
         >
           <button
+            type="button"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page === 1}
+            disabled={page <= 1}
             style={{
-              background: "transparent",
-              border: `1px solid ${BORDER}`,
-              color: page === 1 ? DIM : AMBER,
               padding: "4px 10px",
-              cursor: page === 1 ? "default" : "pointer",
+              border: `1px solid ${BORDER}`,
+              background: "transparent",
+              color: page <= 1 ? DIM : AMBER,
+              cursor: page <= 1 ? "default" : "pointer",
               fontFamily: MONO,
               fontSize: 10,
             }}
@@ -315,17 +328,18 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
             prev
           </button>
           <span>
-            {page} / {totalPages}
+            page {page} / {totalPages}
           </span>
           <button
+            type="button"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page === totalPages}
+            disabled={page >= totalPages}
             style={{
-              background: "transparent",
-              border: `1px solid ${BORDER}`,
-              color: page === totalPages ? DIM : AMBER,
               padding: "4px 10px",
-              cursor: page === totalPages ? "default" : "pointer",
+              border: `1px solid ${BORDER}`,
+              background: "transparent",
+              color: page >= totalPages ? DIM : AMBER,
+              cursor: page >= totalPages ? "default" : "pointer",
               fontFamily: MONO,
               fontSize: 10,
             }}
