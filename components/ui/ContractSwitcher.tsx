@@ -28,11 +28,20 @@ export function ContractSwitcher({
   );
 
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSelect = async (id: string) => {
     setPendingId(id);
+    setError(null);
     try {
-      await selectContract(id, contracts);
+      const result = await selectContract(id, contracts);
+      if (result && result.ok === false) {
+        const message =
+          result.error ?? `Invalid contract id ${id}. Selection reverted.`;
+        setError(message);
+        enqueueToast({ type: "error", message });
+        return;
+      }
       onSelect(id);
       const selected = contracts.find((contract) => contract.id === id);
       announce(`Selected contract ${selected?.name ?? id}`);
@@ -70,6 +79,11 @@ export function ContractSwitcher({
             </option>
           ))}
         </select>
+        {error ? (
+          <p className="contract-switcher__error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -94,11 +108,6 @@ export function ContractSwitcher({
           No contracts available
         </option>
       ) : null}
-      {contracts.map((contract) => (
-        <option key={contract.id} value={contract.id}>
-          {contract.name ?? contract.id}
-        </option>
-      ))}
-    </select>
+    </div>
   );
 }

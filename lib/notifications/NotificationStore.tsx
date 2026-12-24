@@ -27,6 +27,11 @@ const MAX_NOTIFICATIONS = 50;
 const MAX_DISMISSED_IDS = 200;
 const STORAGE_KEY = "synapse-notifications";
 const DISMISSED_STORAGE_KEY = `${STORAGE_KEY}-dismissed`;
+const FUTURE_TIMESTAMP_TOLERANCE_MS = 60_000;
+
+function isFutureTimestamp(timestamp: number): boolean {
+  return timestamp > Date.now() + FUTURE_TIMESTAMP_TOLERANCE_MS;
+}
 
 function persistNotifications(notifications: AppNotification[]): void {
   if (typeof window === "undefined") return;
@@ -111,6 +116,12 @@ function reducer(state: State, action: Action): State {
       if (state.seenEventIds.has(action.eventId)) return state;
       const seen = new Set<string>(state.seenEventIds);
       seen.add(action.eventId);
+      if (isFutureTimestamp(action.notification.timestamp)) {
+        console.warn(
+          `Rejecting notification with future timestamp: ${action.notification.timestamp}`,
+        );
+        return { ...state, seenEventIds: seen };
+      }
       const id = action.notification.id;
       if (id && state.dismissedIds.includes(id)) {
         return { ...state, seenEventIds: seen };
