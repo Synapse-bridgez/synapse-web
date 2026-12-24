@@ -1,23 +1,20 @@
-// Persistent, typed address book for frequently used Stellar addresses.
-// Entries are {address, label} pairs stored in localStorage and surfaced as
-// autocomplete suggestions wherever an address is entered.
-
-import { isValidStellarAddress, labelSchema } from "@/lib/validation/schemas";
-
-const STORAGE_KEY = "handsoff.addressBook.v1";
-
 export interface AddressBookEntry {
-  address: string;
   label: string;
+  address: string;
 }
 
+export type SaveAddressBookResult =
+  | { ok: true; entry: AddressBookEntry }
+  | { ok: false; error: { message: string } };
+
+const STORAGE_KEY = "stellar.addressBook.v1";
+
 /**
- * Minimal Stellar address validation: a 56-char StrKey starting with `G`.
- * Kept local so the address book can gate saves without depending on the
- * form-validation overhaul landing first.
+ * Normalises a label for storage and lookup: trims surrounding whitespace and
+ * case-folds so labels differing only by case resolve to the same entry.
  */
-export function isValidAddress(address: string): boolean {
-  return isValidStellarAddress(address);
+export function normaliseLabel(label: string): string {
+  return label.trim().toLowerCase();
 }
 
 function isEntry(value: unknown): value is AddressBookEntry {
@@ -74,7 +71,7 @@ export function loadAddressBook(): AddressBookEntry[] {
   }
 }
 
-function persist(entries: AddressBookEntry[]): void {
+function writeEntries(entries: AddressBookEntry[]): void {
   if (typeof window === "undefined") return;
   // Dropped first: if the write fails, reads must reflect what is stored.
   cache = null;
@@ -106,21 +103,15 @@ export function saveAddress(
   if (!rawLabel) {
     return { ok: false, error: "Label cannot be empty" };
   }
-  const parsedLabel = labelSchema.safeParse(rawLabel);
-  if (!parsedLabel.success) {
-    return {
-      ok: false,
-      error: parsedLabel.error.issues[0]?.message ?? "Invalid label",
-    };
+  if (!address) {
+    return { ok: false, error: { message: "Address is required." } };
   }
-  const label = parsedLabel.data;
 
-  const next = entries.filter((e) => e.address !== address);
-  next.push({ address, label });
-  next.sort((a, b) => a.label.localeCompare(b.label));
-  persist(next);
-  return { ok: true, entries: next };
-}
+  const key = normaliseLabel(label);
+  const entries = readEntries();
+  const existingIndex = entries.findIndex(
+    (entry) => normaliseLabel(entry.label) === key,
+  );
 
 /** Remove an entry by address. */
 export function removeAddress(entries: AddressBookEntry[], address: string): AddressBookEntry[] {
@@ -139,4 +130,8 @@ export function matchAddresses(entries: AddressBookEntry[], query: string): Addr
   return entries.filter(
     (e) => e.label.toLowerCase().includes(q) || e.address.toLowerCase().startsWith(q)
   );
+}
+
+export function getAddressBookEntries(): AddressBookEntry[] {
+  return readEntries();
 }

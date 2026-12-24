@@ -2,6 +2,7 @@
 import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { LiveRegion } from "@/components/ui/LiveRegion";
 import { AMBER, BG3, BORDER, DIM, MONO } from "@/lib/constants";
 import { shortId, elapsed, formatAmount } from "@/lib/utils";
 import { isTerminalStatus, type TransactionStatus } from "@/lib/soroban/types";
@@ -18,6 +19,7 @@ function compareTxs(a: Transaction, b: Transaction): number {
 interface TxTableProps {
   txs: Transaction[];
   onSelect: (tx: Transaction) => void;
+  announcement?: string;
 }
 
 const HEADERS = ["TX ID", "ASSET", "AMOUNT", "FROM", "TO", "STATUS", "RETRIES", "AGE"];
@@ -217,7 +219,7 @@ const TxCard = memo(function TxCard({ tx, onSelect }: TxRowProps) {
   );
 }, hasSameRenderedData);
 
-export function TxTable({ txs, onSelect }: TxTableProps) {
+export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
   const [page, setPage] = useState(1);
   const [knownLength, setKnownLength] = useState(txs.length);
   if (txs.length !== knownLength) {
@@ -235,6 +237,7 @@ export function TxTable({ txs, onSelect }: TxTableProps) {
 
   return (
     <div>
+      <LiveRegion message={announcement ?? ""} />
       {/* Mobile-first: below the md breakpoint (768px) the dense grid degrades to
           stacked cards so every column stays reachable without horizontal scroll. */}
       <div className="md:hidden">
