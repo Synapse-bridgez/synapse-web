@@ -1,4 +1,5 @@
 "use client";
+import { useMemo } from "react";
 import { AMBER, BORDER, DIM, MONO, STATUS_META } from "@/lib/constants";
 import { elapsed } from "@/lib/utils";
 import type { TxStatus } from "@/lib/types";
@@ -17,6 +18,13 @@ interface TxTimelineProps {
 interface NormalizedEvent {
   status: TxStatus;
   time: number | null;
+}
+
+interface TimelineRow {
+  status: TxStatus;
+  color: string;
+  timeLabel: string;
+  stageLabel: string;
 }
 
 /**
@@ -54,10 +62,29 @@ function formatDuration(ms: number | null): string {
   return elapsed(ms);
 }
 
-export function TxTimeline({ events, inProgress = false }: TxTimelineProps) {
-  const normalized = normalizeEvents(events);
+/** Everything about the timeline that depends only on its events. */
+function buildLayout(events: TxTimelineEvent[]): TimelineRow[] {
+  return normalizeEvents(events).map((ev, i, all) => {
+    const prev = i > 0 ? all[i - 1] : null;
+    const duration = prev && prev.time != null && ev.time != null ? ev.time - prev.time : null;
+    return {
+      status: ev.status,
+      color: STATUS_META[ev.status]?.color ?? AMBER,
+      timeLabel: formatTimestamp(ev.time),
+      stageLabel: i === 0 ? "start" : `+${formatDuration(duration)} in previous stage`,
+    };
+  });
+}
 
-  if (normalized.length === 0) {
+/**
+ * Renders a transaction's lifecycle. The layout is memoized on `events`, so
+ * callers should pass a stable array; `inProgress` only affects the last row
+ * and is applied at render time without rebuilding the layout.
+ */
+export function TxTimeline({ events, inProgress = false }: TxTimelineProps) {
+  const rows = useMemo(() => buildLayout(events), [events]);
+
+  if (rows.length === 0) {
     return (
       <div
         style={{
@@ -74,17 +101,12 @@ export function TxTimeline({ events, inProgress = false }: TxTimelineProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-      {normalized.map((ev, i) => {
-        const meta = STATUS_META[ev.status];
-        const color = meta?.color ?? AMBER;
-        const prev = i > 0 ? normalized[i - 1] : null;
-        const duration =
-          prev && prev.time != null && ev.time != null ? ev.time - prev.time : null;
-        const isLast = i === normalized.length - 1;
+      {rows.map(({ status, color, timeLabel, stageLabel }, i) => {
+        const isLast = i === rows.length - 1;
         const openEnded = isLast && inProgress;
 
         return (
-          <div key={`${ev.status}-${i}`} style={{ display: "flex", gap: 10 }}>
+          <div key={`${status}-${i}`} style={{ display: "flex", gap: 10 }}>
             {/* Rail */}
             <div
               style={{
@@ -147,7 +169,7 @@ export function TxTimeline({ events, inProgress = false }: TxTimelineProps) {
                     letterSpacing: "0.06em",
                   }}
                 >
-                  {ev.status}
+                  {status}
                 </span>
                 <span
                   style={{
@@ -157,7 +179,7 @@ export function TxTimeline({ events, inProgress = false }: TxTimelineProps) {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {formatTimestamp(ev.time)}
+                  {timeLabel}
                 </span>
               </div>
               <div
@@ -168,9 +190,7 @@ export function TxTimeline({ events, inProgress = false }: TxTimelineProps) {
                   marginTop: 2,
                 }}
               >
-                {i === 0
-                  ? "start"
-                  : `+${formatDuration(duration)} in previous stage`}
+                {stageLabel}
                 {openEnded ? " · in progress" : ""}
               </div>
             </div>
