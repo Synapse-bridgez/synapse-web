@@ -1,6 +1,7 @@
 "use client";
 
 import { BG2, BORDER, DIM, MONO, TEXT } from "@/lib/constants";
+import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
 
 interface TourControlsProps {
   step: number;
@@ -16,6 +17,8 @@ const focusStyle: React.CSSProperties = {
 
 export function TourControls({ step, totalSteps, onSkip, onBack, onNext }: TourControlsProps) {
   const isLast = step === totalSteps - 1;
+  const reducedMotion = useReducedMotion();
+  const transition = reducedMotion ? "none" : "background 150ms ease, color 150ms ease, border-color 150ms ease";
 
   return (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -30,6 +33,7 @@ export function TourControls({ step, totalSteps, onSkip, onBack, onNext }: TourC
           fontSize: 11,
           cursor: "pointer",
           padding: "6px 0",
+          transition,
           ...focusStyle,
         }}
       >
@@ -49,6 +53,7 @@ export function TourControls({ step, totalSteps, onSkip, onBack, onNext }: TourC
               fontSize: 11,
               cursor: "pointer",
               padding: "6px 12px",
+              transition,
               ...focusStyle,
             }}
           >
@@ -66,6 +71,7 @@ export function TourControls({ step, totalSteps, onSkip, onBack, onNext }: TourC
             fontSize: 11,
             cursor: "pointer",
             padding: "6px 12px",
+            transition,
             ...focusStyle,
           }}
         >
