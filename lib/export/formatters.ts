@@ -1,18 +1,57 @@
+/**
+ * Transaction export formatters (CSV and JSON).
+ *
+ * ## CSV column contract
+ *
+ * `toCsv` emits a header row followed by one row per transaction. The columns,
+ * in order, are defined by {@link CSV_COLUMNS} and are part of this module's
+ * public contract: downstream consumers (spreadsheets, import scripts) may rely
+ * on both the header names and their position.
+ *
+ * | # | header         | source field              | type   |
+ * |---|----------------|---------------------------|--------|
+ * | 1 | `id`           | `Transaction.id`          | string |
+ * | 2 | `asset`        | `Transaction.asset`       | string |
+ * | 3 | `amount`       | `Transaction.amount`      | number |
+ * | 4 | `status`       | `Transaction.status`      | string |
+ * | 5 | `from`         | `Transaction.from`        | string |
+ * | 6 | `to`           | `Transaction.to`          | string |
+ * | 7 | `memo`         | `Transaction.memo`        | string |
+ * | 8 | `callback_url` | `Transaction.callback_url` | string |
+ * | 9 | `retries`      | `Transaction.retries`     | number |
+ * | 10 | `created_at`   | `Transaction.created_at`  | number (epoch ms) |
+ * | 11 | `timestamp`    | `Transaction.timestamp`   | number (epoch ms) |
+ *
+ * Numeric fields are written unquoted; string fields are escaped with
+ * {@link escapeCsvField}; `null`/`undefined` values are written as empty fields.
+ * Reordering, renaming or removing a column is a breaking change: import
+ * `CSV_COLUMNS` instead of hard-coding headers so callers cannot drift.
+ */
 import type { Transaction } from "@/lib/types";
 
-const CSV_HEADERS = [
-  "id",
-  "asset",
-  "amount",
-  "status",
-  "from",
-  "to",
-  "memo",
-  "callback_url",
-  "retries",
-  "created_at",
-  "timestamp",
-];
+export interface CsvColumn {
+  /** The `Transaction` field the column is read from. */
+  readonly key: keyof Transaction;
+  /** The header text written in the CSV header row. */
+  readonly header: string;
+}
+
+/** Ordered CSV columns emitted by {@link toCsv}. See the module JSDoc. */
+export const CSV_COLUMNS: readonly CsvColumn[] = Object.freeze([
+  { key: "id", header: "id" },
+  { key: "asset", header: "asset" },
+  { key: "amount", header: "amount" },
+  { key: "status", header: "status" },
+  { key: "from", header: "from" },
+  { key: "to", header: "to" },
+  { key: "memo", header: "memo" },
+  { key: "callback_url", header: "callback_url" },
+  { key: "retries", header: "retries" },
+  { key: "created_at", header: "created_at" },
+  { key: "timestamp", header: "timestamp" },
+] as const);
+
+const CSV_HEADER_ROW = CSV_COLUMNS.map((column) => column.header).join(",");
 
 /**
  * Escapes a single CSV field per RFC 4180, and neutralises spreadsheet formula
@@ -36,8 +75,8 @@ export function escapeCsvField(value: string | number): string {
 }
 
 function txToCsvRow(tx: Transaction): string {
-  return CSV_HEADERS.map((key) => {
-    const value = tx[key as keyof Transaction];
+  return CSV_COLUMNS.map(({ key }) => {
+    const value = tx[key];
     if (typeof value === "number") {
       return escapeCsvField(value);
     }
@@ -51,7 +90,7 @@ function txToCsvRow(tx: Transaction): string {
  */
 export function toCsv(txs: Transaction[]): string {
   const CHUNK = 500;
-  const parts: string[] = [CSV_HEADERS.join(",")];
+  const parts: string[] = [CSV_HEADER_ROW];
 
   for (let i = 0; i < txs.length; i += CHUNK) {
     const chunk = txs.slice(i, i + CHUNK);
