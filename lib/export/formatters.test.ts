@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { escapeCsvField, toCsv, toJson } from "./formatters";
+import { CSV_COLUMNS, escapeCsvField, toCsv, toJson } from "./formatters";
 import type { Transaction } from "@/lib/types";
 
 function makeTx(overrides: Partial<Transaction> = {}): Transaction {
@@ -123,8 +123,23 @@ describe("toCsv", () => {
     const csv = toCsv([makeTx()]);
     const header = csv.split("\n")[0];
     expect(header).toBe(
-      "id,asset,amount,status,timestamp,from,to,memo,callback_url,retries,created_at"
+      "id,asset,amount,status,from,to,memo,callback_url,retries,created_at,timestamp"
     );
+  });
+
+  it("derives the header row from CSV_COLUMNS", () => {
+    const header = toCsv([]).split("\n")[0];
+    expect(header).toBe(CSV_COLUMNS.map((c) => c.header).join(","));
+  });
+
+  it("emits row values in CSV_COLUMNS order", () => {
+    const tx = makeTx();
+    const row = toCsv([tx]).split("\n")[1];
+    const expected = CSV_COLUMNS.map(({ key }) => {
+      const value = tx[key];
+      return escapeCsvField(typeof value === "number" ? value : String(value ?? ""));
+    }).join(",");
+    expect(row).toBe(expected);
   });
 
   it("escapes callback_url with special chars", () => {

@@ -1,7 +1,8 @@
 "use client";
+import { useMemo } from "react";
 import { AMBER, BORDER, DIM, MONO } from "@/lib/constants";
 import type { Transaction } from "@/lib/types";
-import { TxTimeline } from "./TxTimeline";
+import { TxTimeline, type TxTimelineEvent } from "./TxTimeline";
 
 interface TxCompareViewProps {
   txs: Transaction[];
@@ -35,6 +36,16 @@ export function diffFields(txs: Transaction[]): Set<string> {
     if (txs.some((tx) => valueOf(tx, key) !== first)) diff.add(key);
   }
   return diff;
+}
+
+/**
+ * One transaction's timeline. Keeps the `events` array stable while the status
+ * and timestamp are unchanged, so changing which transactions are compared does
+ * not rebuild the layout of the ones that stay.
+ */
+function CompareTimeline({ status, timestamp }: Pick<Transaction, "status" | "timestamp">) {
+  const events = useMemo<TxTimelineEvent[]>(() => [{ status, timestamp }], [status, timestamp]);
+  return <TxTimeline events={events} />;
 }
 
 export function TxCompareView({ txs, onClose }: TxCompareViewProps) {
@@ -126,7 +137,7 @@ export function TxCompareView({ txs, onClose }: TxCompareViewProps) {
           {txs.map((tx, i) => (
             <div key={`${tx.id}-${i}`}>
               <div style={{ color: DIM, marginBottom: 4 }}>TIMELINE · {tx.id}</div>
-              <TxTimeline events={[{ status: tx.status, timestamp: tx.timestamp }]} />
+              <CompareTimeline status={tx.status} timestamp={tx.timestamp} />
             </div>
           ))}
         </div>

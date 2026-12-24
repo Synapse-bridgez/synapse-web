@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getHealth } from "@/lib/soroban/rpcHealth";
+import { logger } from "@/lib/telemetry";
 
 /**
  * Synthetic health endpoint for the deployed dashboard.
@@ -57,12 +58,19 @@ export async function GET(request?: Request) {
 
   // If this line runs at all, the deployment is serving.
   let rpcResult: Awaited<ReturnType<typeof getHealth>>;
+  const rpcStartedAt = Date.now();
   try {
     rpcResult = await getHealth();
   } catch (probeError) {
     // getHealth is designed to catch internally, but guard against unexpected throws
     // so monitoring receives a machine-readable 503 body rather than an unstructured 500.
     const message = probeError instanceof Error ? probeError.message : String(probeError);
+    logger.warn("health dependency check failed", {
+      dependency: "rpc",
+      durationMs: Date.now() - rpcStartedAt,
+      ok: false,
+      error: message,
+    });
     return NextResponse.json(
       {
         status: "error",
@@ -75,6 +83,22 @@ export async function GET(request?: Request) {
         headers: { "cache-control": "no-store, no-cache, must-revalidate" },
       }
     );
+  }
+
+  const rpcDurationMs = Date.now() - rpcStartedAt;
+  if (rpcResult.reachable) {
+    logger.debug("health dependency check", {
+      dependency: "rpc",
+      durationMs: rpcDurationMs,
+      ok: true,
+    });
+  } else {
+    logger.warn("health dependency check failed", {
+      dependency: "rpc",
+      durationMs: rpcDurationMs,
+      ok: false,
+      error: rpcResult.error,
+    });
   }
 
   const body = {

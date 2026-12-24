@@ -204,9 +204,7 @@ describe("loadConfig — empty and whitespace-only values", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(result.env?.NEXT_PUBLIC_SOROBAN_RPC_URL).toBe(
-      "https://soroban-testnet.stellar.org"
-    );
+    expect(result.env?.NEXT_PUBLIC_SOROBAN_RPC_URL).toBe("https://soroban-testnet.stellar.org");
   });
 });
 
@@ -463,5 +461,30 @@ describe("assertRequiredEnv — fail-fast startup check", () => {
 
   it("does not throw when no required keys are configured", () => {
     expect(() => assertRequiredEnv({}, { requiredKeys: [] })).not.toThrow();
+  });
+
+  it("distinguishes a missing key from an empty one, naming each", () => {
+    let caught: unknown;
+    try {
+      assertRequiredEnv(
+        { NEXT_PUBLIC_CONTRACT_ID: "   " },
+        { requiredKeys: ["NEXT_PUBLIC_NETWORK", "NEXT_PUBLIC_CONTRACT_ID"] }
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ConfigError);
+    const { issues, message } = caught as ConfigError;
+    expect(issues).toHaveLength(2);
+    expect(message).toMatch(/NEXT_PUBLIC_NETWORK is missing/);
+    expect(message).toMatch(/NEXT_PUBLIC_CONTRACT_ID is empty/);
+  });
+
+  it("names the default required key when it is unset", () => {
+    expect(() => assertRequiredEnv({})).toThrow(/NEXT_PUBLIC_NETWORK is missing \(not set\)/);
+    expect(() => assertRequiredEnv(invalidConfig({ NEXT_PUBLIC_NETWORK: "" }))).toThrow(
+      /NEXT_PUBLIC_NETWORK is empty/
+    );
   });
 });

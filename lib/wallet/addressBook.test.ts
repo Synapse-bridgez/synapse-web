@@ -1,46 +1,104 @@
-import {
-  getAddressBook,
-  lookupAddressBookEntry,
-  normaliseLabel,
-  saveAddressBookEntry,
-} from './addressBook';
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-describe('addressBook label normalisation', () => {
-  beforeEach(() => {
-    window.localStorage.clear();
+const STORAGE_KEY = "handsoff.addressBook.v1";
+const ALICE = { address: "GALICE", label: "Alice" };
+const BOB = { address: "GBOB", label: "Bob" };
+
+// Address checksums are covered by the schema tests.
+vi.mock("@/lib/validation/schemas", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/validation/schemas")>()),
+  isValidStellarAddress: (address: string) => address.startsWith("G"),
+}));
+
+type AddressBook = typeof import("./addressBook");
+let book: AddressBook;
+
+const store = (entries: unknown) => localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+
+beforeEach(async () => {
+  localStorage.clear();
+  // The cache is module state, so each test gets a fresh module.
+  vi.resetModules();
+  book = await import("./addressBook");
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("address book cache", () => {
+  it("reads storage once for consecutive lookups", () => {
+    store([ALICE]);
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+
+    expect(book.loadAddressBook()).toEqual([ALICE]);
+    expect(book.loadAddressBook()).toEqual([ALICE]);
+    expect(getItem).toHaveBeenCalledTimes(1);
   });
 
-  it('normalises labels with trim and case-folding', () => {
-    expect(normaliseLabel('  Treasury  ')).toBe('treasury');
-    expect(normaliseLabel('TREASURY')).toBe('treasury');
+  it("also caches an empty address book", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+
+    expect(book.loadAddressBook()).toEqual([]);
+    expect(book.loadAddressBook()).toEqual([]);
+    expect(getItem).toHaveBeenCalledTimes(1);
   });
 
-  it('looks up an entry saved under different casing', () => {
-    saveAddressBookEntry('Treasury', 'GABC123');
-    const found = lookupAddressBookEntry('treasury');
-    expect(found?.address).toBe('GABC123');
-    expect(found?.label).toBe('Treasury');
+  it("returns saved and removed entries on the next lookup", () => {
+    store([ALICE]);
+    expect(book.saveAddress(book.loadAddressBook(), BOB).ok).toBe(true);
+    expect(book.loadAddressBook()).toEqual([ALICE, BOB]);
+
+    book.removeAddress(book.loadAddressBook(), ALICE.address);
+    expect(book.loadAddressBook()).toEqual([BOB]);
   });
 
-  it('updates an existing entry in place when saving a different casing', () => {
-    saveAddressBookEntry('Treasury', 'GABC123');
-    saveAddressBookEntry('treasury', 'GXYZ789');
+  it.each([STORAGE_KEY, null])("re-reads after a storage event with key %s", (key) => {
+    store([ALICE]);
+    book.loadAddressBook();
+    store([BOB]);
 
-    const book = getAddressBook();
-    expect(Object.keys(book)).toHaveLength(1);
-    expect(lookupAddressBookEntry('TREASURY')?.address).toBe('GXYZ789');
-    expect(lookupAddressBookEntry('Treasury')?.label).toBe('treasury');
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+    expect(book.loadAddressBook()).toEqual([BOB]);
   });
 
-  it('loads pre-existing entries stored under the original shape', () => {
-    window.localStorage.setItem(
-      'addressBook',
-      JSON.stringify({
-        Treasury: { label: 'Treasury', address: 'GABC123', createdAt: 1 },
-      }),
-    );
+  it("ignores storage events for other keys", () => {
+    book.loadAddressBook();
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
 
-    const found = lookupAddressBookEntry('treasury');
-    expect(found?.address).toBe('GABC123');
+    window.dispatchEvent(new StorageEvent("storage", { key: "synapse-theme" }));
+    book.loadAddressBook();
+    expect(getItem).not.toHaveBeenCalled();
+  });
+
+  it("does not let callers mutate the cache", () => {
+    store([ALICE]);
+    const entries = book.loadAddressBook();
+    entries[0]!.label = "Mallory";
+    entries.pop();
+
+    expect(book.loadAddressBook()).toEqual([ALICE]);
+  });
+
+  it("keeps returning the stored entries when a write fails", () => {
+    store([ALICE]);
+    const entries = book.loadAddressBook();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+
+    book.saveAddress(entries, BOB);
+    expect(book.loadAddressBook()).toEqual([ALICE]);
+  });
+
+  it("returns [] for corrupt data and retries after blocked storage", () => {
+    store([ALICE]);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
+      throw new Error("SecurityError");
+    });
+    expect(book.loadAddressBook()).toEqual([]);
+    expect(book.loadAddressBook()).toEqual([ALICE]);
+
+    localStorage.setItem(STORAGE_KEY, "{not json");
+    window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+    expect(book.loadAddressBook()).toEqual([]);
   });
 });

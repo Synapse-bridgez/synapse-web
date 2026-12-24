@@ -8,8 +8,12 @@ import { AMBER } from "@/lib/constants";
 
 // TxTimeline is covered separately; stub it so these tests only exercise the
 // compare view's own layout and interactions.
+const timelineEvents = vi.hoisted(() => [] as unknown[]);
 vi.mock("./TxTimeline", () => ({
-  TxTimeline: () => <div data-testid="tx-timeline" />,
+  TxTimeline: ({ events }: { events: unknown }) => {
+    timelineEvents.push(events);
+    return <div data-testid="tx-timeline" />;
+  },
 }));
 
 type Tx = React.ComponentProps<typeof TxCompareView>["txs"][number];
@@ -201,5 +205,21 @@ describe("diffFields", () => {
       makeTx({ id: "tx-b", from: "GADDR2", retries: 3 }),
     ]);
     expect(result).toEqual(new Set(["id"]));
+  });
+});
+
+describe("TxCompareView timelines", () => {
+  it("keeps a transaction's events stable when the compared selection changes", () => {
+    const a = makeTx({ id: "tx-a", timestamp: 1000 });
+    const b = makeTx({ id: "tx-b", timestamp: 2000 });
+    const { rerender } = renderView([a]);
+    const before = timelineEvents.at(-1);
+
+    timelineEvents.length = 0;
+    rerender(<TxCompareView txs={[a, b]} onClose={vi.fn()} />);
+
+    expect(timelineEvents).toHaveLength(2);
+    expect(timelineEvents[0]).toBe(before);
+    expect(timelineEvents[1]).toEqual([{ status: "PENDING", timestamp: 2000 }]);
   });
 });

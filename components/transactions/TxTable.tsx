@@ -1,5 +1,5 @@
 "use client";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { LiveRegion } from "@/components/ui/LiveRegion";
@@ -10,6 +10,8 @@ import type { Transaction } from "@/lib/types";
 
 const PAGE_SIZE = 15;
 
+// Module-scope comparator so the memoized sort in TxTable has a stable
+// dependency list and is only re-run when the `txs` prop changes.
 function compareTxs(a: Transaction, b: Transaction): number {
   return b.timestamp - a.timestamp;
 }
@@ -45,7 +47,6 @@ const ADDRESS_STYLE: CSSProperties = { ...ID_STYLE, color: DIM };
 const RETRIES_STYLE: CSSProperties = { ...ASSET_STYLE, color: DIM, textAlign: "center" };
 const AGE_STYLE: CSSProperties = { ...ASSET_STYLE, color: DIM };
 const TERMINAL_ROW_STYLE: CSSProperties = { ...ROW_STYLE, opacity: 0.75 };
-const TERMINAL_CARD_STYLE: CSSProperties = { ...CARD_STYLE, opacity: 0.75 };
 
 function rowStyleFor(status: TransactionStatus): CSSProperties {
   return isTerminalStatus(status) ? TERMINAL_ROW_STYLE : ROW_STYLE;
@@ -74,12 +75,26 @@ function hasSameRenderedData(previous: TxRowProps, next: TxRowProps) {
 }
 
 const TxRow = memo(function TxRow({ tx, onSelect }: TxRowProps) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(tx);
+    }
+  };
+
   return (
     <tr
+      role="button"
+      tabIndex={0}
+      aria-label={`View transaction ${tx.id}`}
       onClick={() => onSelect(tx)}
+      onKeyDown={handleKeyDown}
       style={rowStyleFor(tx.status)}
       onMouseEnter={(event) => (event.currentTarget.style.background = BG3)}
       onMouseLeave={(event) => (event.currentTarget.style.background = "transparent")}
+      onFocus={(event) => (event.currentTarget.style.background = BG3)}
+      onBlur={(event) => (event.currentTarget.style.background = "transparent")}
     >
       <td style={CELL_STYLE}>
         <div style={FLEX_CELL_STYLE}>
@@ -119,6 +134,9 @@ const CARD_STYLE: CSSProperties = {
   cursor: "pointer",
   transition: "background 0.15s",
 };
+// Must be declared after CARD_STYLE: spreading it earlier hits the TDZ and
+// throws when the module loads.
+const TERMINAL_CARD_STYLE: CSSProperties = { ...CARD_STYLE, opacity: 0.75 };
 const CARD_ROW_STYLE: CSSProperties = {
   display: "flex",
   justifyContent: "space-between",
@@ -209,14 +227,13 @@ export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
     setPage(1);
   }
 
+  // Sort once per `txs` identity. Parent re-renders (filter typing, selection
+  // toggles, modal open/close) pass the same array and reuse this result.
   const sortedTxs = useMemo(() => [...txs].sort(compareTxs), [txs]);
 
   const totalPages = Math.max(1, Math.ceil(sortedTxs.length / PAGE_SIZE));
   const start = (page - 1) * PAGE_SIZE;
-  const pageTxs = useMemo(
-    () => sortedTxs.slice(start, start + PAGE_SIZE),
-    [sortedTxs, start],
-  );
+  const pageTxs = useMemo(() => sortedTxs.slice(start, start + PAGE_SIZE), [sortedTxs, start]);
 
   return (
     <div>
@@ -242,21 +259,20 @@ export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
         )}
       </div>
 
-      <div className="hidden md:block" style={{ overflowX: "auto" }}>
+      <div className="hidden md:block">
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
-            <tr>
+            <tr style={{ borderBottom: `1px solid ${BORDER}` }}>
               {HEADERS.map((header) => (
                 <th
                   key={header}
                   style={{
-                    textAlign: "left",
                     padding: "8px",
+                    textAlign: "left",
                     fontSize: 9,
                     letterSpacing: "0.1em",
                     color: DIM,
                     fontFamily: MONO,
-                    borderBottom: `1px solid ${BORDER}`,
                   }}
                 >
                   {header}
@@ -303,10 +319,10 @@ export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
             style={{
-              background: "transparent",
+              padding: "4px 10px",
               border: `1px solid ${BORDER}`,
+              background: "transparent",
               color: page <= 1 ? DIM : AMBER,
-              padding: "4px 8px",
               cursor: page <= 1 ? "default" : "pointer",
               fontFamily: MONO,
               fontSize: 10,
@@ -322,10 +338,10 @@ export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={page >= totalPages}
             style={{
-              background: "transparent",
+              padding: "4px 10px",
               border: `1px solid ${BORDER}`,
+              background: "transparent",
               color: page >= totalPages ? DIM : AMBER,
-              padding: "4px 8px",
               cursor: page >= totalPages ? "default" : "pointer",
               fontFamily: MONO,
               fontSize: 10,
