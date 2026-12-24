@@ -137,6 +137,49 @@ external monitor — see below.
 > before the first failure, or `gh issue create` fails. Create it with:
 > `gh label create uptime-alert --color B60205 --description "Automated dashboard uptime alerts"`
 
+## Telemetry alert rules
+
+The uptime check above only knows whether the site and the RPC provider answer.
+Error rates and page performance are covered by separate Sentry alert rules.
+
+**Source of truth:** `ALERT_THRESHOLDS` in
+[`lib/telemetry/alertRules.ts`](https://github.com/Synapse-bridgez/synapse-web/blob/main/lib/telemetry/alertRules.ts), mirrored in
+[`.sentry-alerts.yml`](https://github.com/Synapse-bridgez/synapse-web/blob/main/.sentry-alerts.yml). The tables below are a copy. If
+they disagree with those files, the files are right: change them first, then
+update this page.
+
+### Error rate
+
+A rule is evaluated only once the window holds the minimum number of errors. It
+then fires when either limit is exceeded.
+
+| Rule                | Severity | Window | Minimum errors | Error ratio above | Error count above |
+| ------------------- | -------- | ------ | -------------- | ----------------- | ----------------- |
+| Error rate critical | critical | 15 min | 20             | 5%                | 100               |
+| Error rate warning  | warning  | 60 min | 50             | 1%                | 250               |
+
+### Web Vitals
+
+A rule is evaluated only once the window holds the minimum number of page views.
+It then fires when the 75th percentile (p75) exceeds the limit, or exceeds the
+same route's historical p75 by more than the regression percentage. Without a
+historical p75, only the limit applies.
+
+| Rule              | Severity | Window | Minimum page views | p75 above | Regression above |
+| ----------------- | -------- | ------ | ------------------ | --------- | ---------------- |
+| LCP p75 critical  | critical | 30 min | 100                | 4000 ms   | 50%              |
+| LCP p75 warning   | warning  | 60 min | 100                | 2500 ms   | 25%              |
+| INP p75 critical  | critical | 30 min | 100                | 500 ms    | 50%              |
+| INP p75 warning   | warning  | 60 min | 100                | 200 ms    | 25%              |
+| CLS p75 warning   | warning  | 60 min | 100                | 0.1       | 25%              |
+| TTFB p75 critical | critical | 30 min | 100                | 1800 ms   | 50%              |
+
+The rules have to be created by hand in Sentry, where the shared defaults in
+`.sentry-alerts.yml` also apply: a rule needs two consecutive breaches to fire,
+and resolves after 24 hours without data. The
+[telemetry README](https://github.com/Synapse-bridgez/synapse-web/blob/main/lib/telemetry/README.md) has the setup steps and the
+reasoning behind each number.
+
 ## Recommended: an external monitor as the primary signal
 
 The issue's guidance is right that the alerting belongs to a synthetic-monitoring

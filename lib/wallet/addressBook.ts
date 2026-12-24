@@ -26,22 +26,58 @@ function isEntry(value: unknown): value is AddressBookEntry {
   return typeof v.address === "string" && typeof v.label === "string";
 }
 
+// Parsed copy of the stored address book, or null when storage must be read.
+// This module is the only writer of STORAGE_KEY in this tab; writes from other
+// tabs arrive as `storage` events, which drop the copy.
+let cache: AddressBookEntry[] | null = null;
+let listening = false;
+
+function handleStorageEvent(event: StorageEvent): void {
+  // A null key means the whole store was cleared.
+  if (event.key === null || event.key === STORAGE_KEY) cache = null;
+}
+
+/** Copied in and out, so callers cannot mutate the cached entries. */
+function copyEntries(entries: AddressBookEntry[]): AddressBookEntry[] {
+  return entries.map((entry) => ({ ...entry }));
+}
+
+function parseEntries(raw: string | null): AddressBookEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(isEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The cached entries, falling back to storage when there is no valid copy. */
+function readEntries(): AddressBookEntry[] {
+  if (cache) return cache;
+  if (!listening) {
+    window.addEventListener("storage", handleStorageEvent);
+    listening = true;
+  }
+  cache = parseEntries(window.localStorage.getItem(STORAGE_KEY));
+  return cache;
+}
+
 /** Read the persisted address book. Returns [] on missing/corrupt data. */
 export function loadAddressBook(): AddressBookEntry[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isEntry);
+    return copyEntries(readEntries());
   } catch {
+    // Storage is blocked. Nothing is cached, so the next call retries.
     return [];
   }
 }
 
 function persist(entries: AddressBookEntry[]): void {
   if (typeof window === "undefined") return;
+  // Dropped first: if the write fails, reads must reflect what is stored.
+  cache = null;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
   } catch {
@@ -50,8 +86,7 @@ function persist(entries: AddressBookEntry[]): void {
 }
 
 export type SaveAddressResult =
-  | { ok: true; entries: AddressBookEntry[] }
-  | { ok: false; error: string };
+  { ok: true; entries: AddressBookEntry[] } | { ok: false; error: string };
 
 /**
  * Add or update an entry. Addresses are unique; saving an existing address
@@ -88,10 +123,7 @@ export function saveAddress(
 }
 
 /** Remove an entry by address. */
-export function removeAddress(
-  entries: AddressBookEntry[],
-  address: string
-): AddressBookEntry[] {
+export function removeAddress(entries: AddressBookEntry[], address: string): AddressBookEntry[] {
   const next = entries.filter((e) => e.address !== address);
   persist(next);
   return next;
@@ -101,14 +133,10 @@ export function removeAddress(
  * Case-insensitive match against label or address prefix, used to drive the
  * autocomplete dropdown. Empty query returns the full list.
  */
-export function matchAddresses(
-  entries: AddressBookEntry[],
-  query: string
-): AddressBookEntry[] {
+export function matchAddresses(entries: AddressBookEntry[], query: string): AddressBookEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return entries;
   return entries.filter(
-    (e) =>
-      e.label.toLowerCase().includes(q) || e.address.toLowerCase().startsWith(q)
+    (e) => e.label.toLowerCase().includes(q) || e.address.toLowerCase().startsWith(q)
   );
 }
