@@ -50,6 +50,11 @@ export function setTelemetryProvider(next: TelemetryProvider | null): void {
   provider = next;
 }
 
+/** Registers (or clears, with `null`) the metric transport. */
+export function setMetricProvider(next: MetricProvider | null): void {
+  metricProvider = next;
+}
+
 /** Resets the transport failure counter and one-shot warning state. */
 export function resetTransportFailures(): void {
   transportFailureCount = 0;
@@ -251,4 +256,31 @@ export function reportWebVital(metric: {
   } catch (err) {
     surfaceTransportFailure(err);
   }
+}
+
+/**
+ * Increment a named counter metric, optionally tagged for dashboard splitting.
+ *
+ * Follows the same fire-and-forget semantics as `reportWebVital`: never throws,
+ * and falls back to a console line when no metric transport is registered.
+ */
+export function incrementCounter(
+  name: string,
+  tags: Record<string, string> = {},
+): void {
+  if (!isTelemetryEnabled()) return;
+
+  const scrubbedTags = scrubContext(tags) as Record<string, string>;
+
+  const metricProvider = getMetricProvider();
+  if (metricProvider) {
+    try {
+      metricProvider({ name, value: 1, tags: scrubbedTags });
+    } catch (err) {
+      surfaceTransportFailure(err);
+    }
+    return;
+  }
+
+  console.info("[telemetry] counter", name, scrubbedTags);
 }

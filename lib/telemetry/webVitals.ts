@@ -32,6 +32,11 @@ export const WEB_VITALS_THRESHOLDS = {
 export type WebVitalsMetricName = keyof typeof WEB_VITALS_THRESHOLDS;
 
 /**
+ * Shared counter name for Soroban rate limiter rejections, tagged by reason.
+ */
+export const RATE_LIMITER_REJECTION_COUNTER = "soroban.rate_limiter.rejections";
+
+/**
  * Classifies a Web Vital metric value against defined Core Web Vitals thresholds.
  */
 export function getMetricRating(
