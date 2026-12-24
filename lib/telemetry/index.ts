@@ -29,11 +29,7 @@ let transportWarningEmitted = false;
 
 type TelemetryProvider = (error: unknown, context: Record<string, unknown>) => void;
 
-type MetricProvider = (metric: {
-  name: string;
-  value: number;
-  tags?: Record<string, string>;
-}) => void;
+type MetricProvider = (metric: unknown, context: Record<string, unknown>) => void;
 
 let provider: TelemetryProvider | null = null;
 let metricProvider: MetricProvider | null = null;
@@ -47,47 +43,6 @@ export function isDevelopment(): boolean {
 export function isTelemetryEnabled(): boolean {
   if (process.env.NODE_ENV === "development") return false;
   return process.env.NEXT_PUBLIC_TELEMETRY_DISABLED !== "true";
-}
-
-/**
- * Capture an exception for the telemetry provider (e.g. Sentry).
- *
- * Reuses the scrubbing and fire-and-forget semantics of `reportError`, and
- * accepts optional `componentStack` / `tab` context so render errors can be
- * attributed to the crashing tab.
- */
-export function captureException(
-  error: unknown,
-  context: TelemetryContext & { componentStack?: string; tab?: string } = {},
-): void {
-  reportError(error, context);
-}
-
-/**
- * Report a web vitals metric to the telemetry provider.
- *
- * Kept in this module so the reporter can load it lazily via dynamic import,
- * keeping alert rules and transport out of the initial bundle.
- */
-export function reportWebVital(metric: {
-  name: string;
-  value: number;
-  rating?: string;
-  id?: string;
-}): void {
-  if (!isTelemetryEnabled()) {
-    return;
-  }
-
-  const scrubbed = scrubContext(metric as unknown as Record<string, unknown>);
-
-  const provider = getProvider();
-  if (provider) {
-    provider(metric, scrubbed);
-    return;
-  }
-
-  console.info("[telemetry] web vital", scrubbed);
 }
 
 /** Registers (or clears, with `null`) the telemetry transport. */
@@ -242,6 +197,33 @@ export function logEvent(
 }
 
 /**
+ * Emits a structured warning-level log line. Thin wrapper over `logEvent` that
+ * tags the entry with `level: "warn"` so sinks can filter by severity.
+ *
+ * Fire-and-forget — never throws.
+ */
+export function logWarning(
+  eventName: string,
+  context: Record<string, unknown> = {},
+): void {
+  logEvent(eventName, { level: "warn", ...context });
+}
+
+/**
+ * Emits a structured debug-level log line. Thin wrapper over `logEvent` that
+ * tags the entry with `level: "debug"` so healthy dependency checks stay quiet
+ * at info level while remaining observable when debug logging is enabled.
+ *
+ * Fire-and-forget — never throws.
+ */
+export function logDebug(
+  eventName: string,
+  context: Record<string, unknown> = {},
+): void {
+  logEvent(eventName, { level: "debug", ...context });
+}
+
+/**
  * Report a web vitals metric to the telemetry provider.
  */
 export function reportWebVital(metric: {
@@ -253,6 +235,16 @@ export function reportWebVital(metric: {
   if (!isTelemetryEnabled()) return;
 
   const scrubbed = scrubContext(metric as unknown as Record<string, unknown>);
+
+  const metricProvider = getMetricProvider();
+  if (metricProvider) {
+    try {
+      metricProvider(metric, scrubbed);
+    } catch (err) {
+      surfaceTransportFailure(err);
+    }
+    return;
+  }
 
   if (!provider) {
     console.info("[telemetry] web vital", scrubbed);

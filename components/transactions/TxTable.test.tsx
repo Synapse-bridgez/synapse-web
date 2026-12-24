@@ -64,4 +64,49 @@ describe("TxTable Performance & Render Suite", () => {
 
     expect(onSelect).toHaveBeenCalledWith(mockTransactions[0]);
   });
+
+  it("renders rows newest first", () => {
+    const older = { ...mockTransactions[0]!, id: "tx-old", amount: 1, timestamp: 1_000 };
+    const newer = { ...mockTransactions[0]!, id: "tx-new", amount: 2, timestamp: 2_000 };
+    const { container } = render(
+      <ToastProvider>
+        <TxTable txs={[older, newer]} onSelect={vi.fn()} />
+      </ToastProvider>
+    );
+
+    const amounts = Array.from(container.querySelectorAll("tbody tr")).map(
+      (tr) => tr.querySelectorAll("td")[2]?.textContent
+    );
+    expect(amounts).toEqual(["2.00", "1.00"]);
+  });
+
+  it("does not re-sort when the parent re-renders with the same txs array", () => {
+    const sortSpy = vi.spyOn(Array.prototype, "sort");
+    const txSorts = () =>
+      sortSpy.mock.calls.filter(([compare]) => compare?.name === "compareTxs").length;
+
+    const { rerender } = render(
+      <ToastProvider>
+        <TxTable txs={mockTransactions} onSelect={vi.fn()} />
+      </ToastProvider>
+    );
+    expect(txSorts()).toBe(1);
+
+    // New onSelect identity simulates an unrelated parent render.
+    rerender(
+      <ToastProvider>
+        <TxTable txs={mockTransactions} onSelect={vi.fn()} />
+      </ToastProvider>
+    );
+    expect(txSorts()).toBe(1);
+
+    rerender(
+      <ToastProvider>
+        <TxTable txs={[...mockTransactions]} onSelect={vi.fn()} />
+      </ToastProvider>
+    );
+    expect(txSorts()).toBe(2);
+
+    sortSpy.mockRestore();
+  });
 });

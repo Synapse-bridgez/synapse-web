@@ -10,6 +10,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { StellarWalletsKit, ensureWalletKitInitialized } from "@/lib/wallet/kit";
 import { appConfig } from "@/lib/config";
+import { withRateLimit } from "./rateLimiter";
 
 export { addressArg, stringArg, structArg } from "./args";
 
@@ -277,7 +278,8 @@ export async function invokeContract(
   const sendResult = await server.sendTransaction(signedTx);
 
   if (sendResult.status === "ERROR") {
-    throw new Error(`Transac
+    throw new Error(`Transaction rejected by network: ${sendResult.hash}`);
+  }
 
   const final = await server.pollTransaction(sendResult.hash);
 
@@ -301,7 +303,10 @@ export async function simulateContractCall(
   const server = new rpc.Server(rpcUrl);
   let account;
   try {
-    account = await server.getAccount(sourceAddress);
+    account = await withRateLimit(() => server.getAccount(sourceAddress), {
+      endpoint: rpcUrl,
+      method: "getAccount",
+    });
   } catch (cause) {
     // Preserve enriched errors (e.g. rate-limiter rejections carrying limit,
     // count and retry-after context) so callers can inspect them unchanged.
@@ -326,7 +331,10 @@ export async function simulateContractCall(
 
   let simulated;
   try {
-    simulated = await server.simulateTransaction(tx);
+    simulated = await withRateLimit(() => server.simulateTransaction(tx), {
+      endpoint: rpcUrl,
+      method: "simulateTransaction",
+    });
   } catch (cause) {
     // Preserve enriched errors (e.g. rate-limiter rejections carrying limit,
     // count and retry-after context) so callers can inspect them unchanged.

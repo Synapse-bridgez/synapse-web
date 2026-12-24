@@ -36,6 +36,7 @@ import { Profiled, ProfilerOverlay } from "@/lib/dev-tools/ProfilerOverlay";
 import { resolveActiveTab, visibleTabs, type FlagKey } from "@/lib/flags/definitions";
 import { useFlag, useFlags } from "@/lib/flags/FlagProvider";
 import { DEFAULT_TAB, TABS, tabFromPathname, tabPath, type Tab } from "@/lib/tabs";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { ShellTabButton } from "@/components/shell/ShellTabButton";
 
 export type { Tab };
@@ -71,19 +72,8 @@ const QrConnectModal = dynamic(() => import("./wallet/QrConnectModal"), {
 const MOBILE_MAX = 768;
 
 const TabLoadingFallback = () => (
-  <div
-    role="status"
-    aria-live="polite"
-    style={{
-      padding: "40px 20px",
-      textAlign: "center",
-      fontFamily: MONO,
-      fontSize: 11,
-      color: DIM,
-      letterSpacing: "0.1em",
-    }}
-  >
-    LOADING TAB MODULE…
+  <div style={{ padding: "40px 20px" }}>
+    <Skeleton variant="block" height={120} />
   </div>
 );
 
@@ -119,7 +109,8 @@ function getPreferredTheme(): Theme {
 
 export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: Tab }) {
   const [selectedTab, setSelectedTab] = useState<Tab>(
-    () => tabFromPathname(typeof window !== "undefined" ? window.location.pathname : null) ?? initialTab
+    () =>
+      tabFromPathname(typeof window !== "undefined" ? window.location.pathname : null) ?? initialTab
   );
   const [theme, setTheme] = useState<Theme>("dark");
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -148,8 +139,6 @@ export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: Tab }) {
 
   // A tab can be switched off remotely while it is open; re-validate on every render.
   const shownTabs = visibleTabs(TABS, isFlagEnabled);
-  const resolvedTab = resolveActiveTab(TABS, selectedTab, isFlagEnabled);
-  const tab: Tab = isTab(resolvedTab) ? resolvedTab : DEFAULT_TAB;
   const tab: Tab = resolveActiveTab(TABS, selectedTab, isFlagEnabled) ?? DEFAULT_TAB;
 
   const connected = address !== null;

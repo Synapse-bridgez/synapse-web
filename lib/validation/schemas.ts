@@ -178,32 +178,44 @@ export function buildParamSchema(specs: ParamSpec[]) {
 /** Inferred type for a built parameter set. */
 export type ParamValues = z.infer<ReturnType<typeof buildParamSchema>>;
 
-/** Maximum page size the transactions data layer can serve. */
-export const TRANSACTIONS_MAX_LIMIT = 100;
-
 /**
- * Parse a query-string integer strictly: rejects empty strings, non-integers,
- * and out-of-range values instead of silently coercing them.
+ * Zod schema for a single transaction row.
+ *
+ * Field-level issues are attached with explicit `path` values so callers can
+ * report `field: message` instead of a generic root-level error.
  */
-function strictIntQuery(min: number, max: number, label: string) {
-  return z
-    .union([z.string(), z.number()])
-    .transform((v) => (typeof v === "string" ? v.trim() : v))
-    .refine((v) => v !== "", `${label} is required`)
-    .refine((v) => Number.isFinite(Number(v)), `${label} must be a finite number`)
-    .refine((v) => Number.isInteger(Number(v)), `${label} must be an integer`)
-    .refine(
-      (v) => Number(v) >= min && Number(v) <= max,
-      `${label} must be between ${min} and ${max}`
-    )
-    .transform((v) => Number(v));
-}
+export const transactionRowSchema = z
+  .object({
+    amount: z.union([z.string(), z.number()]),
+    asset: z.string().trim().min(1, "Asset is required"),
+    destination: z.string().trim(),
+    memo: z.string().optional(),
+  })
+  .superRefine((row, ctx) => {
+    const rawAmount = typeof row.amount === "string" ? row.amount.trim() : row.amount;
+    const amount = Number(rawAmount);
+    if (rawAmount === "" || !Number.isFinite(amount)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["amount"],
+        message: "Amount must be a finite number",
+      });
+    } else if (amount <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["amount"],
+        message: "Amount must be greater than 0",
+      });
+    }
 
-/** Zod schema for the transactions query parameters. */
-export const transactionsQuerySchema = z.object({
-  limit: strictIntQuery(1, TRANSACTIONS_MAX_LIMIT, "limit").optional(),
-  page: strictIntQuery(0, Number.MAX_SAFE_INTEGER, "page").optional(),
-});
+    if (row.destination !== "" && !isValidStellarAddress(row.destination)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["destination"],
+        message: "Invalid Stellar address (checksum failed)",
+      });
+    }
+  });
 
-/** Inferred type for the transactions query parameters. */
-export type TransactionsQuery = z.infer<typeof transactionsQuerySchema>;
+/** Inferred type for a transaction row. */
+export type TransactionRow = z.infer<typeof transactionRowSchema>;

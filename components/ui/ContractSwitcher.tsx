@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { selectContract } from "../../lib/soroban/contractSelection";
 import { enqueueToast } from "../../lib/toast/toastQueue";
-import { useMemo } from "react";
 import { resolveSelectedContract } from "../../lib/soroban/contractSelection";
+import { announce } from "../../lib/a11y/announce";
 
 export interface ContractOption {
   id: string;
@@ -34,6 +34,8 @@ export function ContractSwitcher({
     try {
       await selectContract(id, contracts);
       onSelect(id);
+      const selected = contracts.find((contract) => contract.id === id);
+      announce(`Selected contract ${selected?.name ?? id}`);
     } catch {
       enqueueToast({
         type: "error",
@@ -52,7 +54,7 @@ export function ContractSwitcher({
           not be found.
         </p>
         <select
-          aria-label="Select a contract"
+          aria-label="Select contract"
           value=""
           disabled={pendingId !== null}
           onChange={(event) => {
@@ -73,11 +75,14 @@ export function ContractSwitcher({
   }
 
   const selectedId = selection.contract?.id ?? "";
+  const selectedName =
+    selection.contract?.name ?? selection.contract?.id ?? "No contract selected";
 
   return (
     <select
       className="contract-switcher"
-      aria-label="Select a contract"
+      aria-label={`Select contract (current: ${selectedName})`}
+      aria-expanded={pendingId !== null}
       value={selectedId}
       disabled={pendingId !== null}
       onChange={(event) => {

@@ -183,3 +183,6 @@ Configure `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` as GitHub env
 
 <!-- handsoff-issue-712 -->
 - #712: Service worker registration failure leaves no diagnostic in the console
+
+<!-- handsoff-issue-713 -->
+- #713: Canary controller exits without saying which policy check failed

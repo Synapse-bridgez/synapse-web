@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,6 +25,7 @@ import {
   getDefaultContractId,
   type DeployedContract,
 } from "./contractSelection";
+import { logger } from "../telemetry";
 
 export type RpcValidationErrorCode =
   "unreachable" | "wrong-protocol" | "passphrase-mismatch" | "invalid-response";
@@ -118,7 +120,18 @@ function extractErrorDetail(error: unknown): SorobanErrorDetail {
   }
   return { message: String(error) };
 }
-=======
+
+function logMockFallback(endpoint: string, error: unknown): void {
+  const detail = extractErrorDetail(error);
+  const log = (logger as { warn?: (msg: string, meta?: Record<string, unknown>) => void }).warn;
+  const message = "Soroban provider fell back to mock data";
+  const meta = { level: "warn", endpoint, reason: detail.message };
+  if (typeof log === "function") {
+    log.call(logger, message, meta);
+  } else {
+    logger.info(message, meta);
+  }
+}
 
 export function useSoroban() {
   return useContext(SorobanContext);
@@ -296,19 +309,20 @@ export function SorobanProvider({
     lastEventTimestamp: null,
     error: null,
   });
-  const [customRpcUrl, setCustomRpcUrl] = useState<string | null>(null);
-  const [networkPassphrase, setNetworkPassphrase] = useState(expectedNetworkPassphrase ?? "");
+  const [customRpcUrl, setCustomRpcUrl] = useState<string | null>(() => readStoredCustomRpcUrl());
+  const [network, setNetwork] = useState<SorobanNetwork>(() => ({
+    rpcUrl: rpcUrl ?? readStoredCustomRpcUrl() ?? DEFAULT_RPC_URL,
+    networkPassphrase: expectedNetworkPassphrase ?? "",
+  }));
   const [errorDetail, setErrorDetail] = useState<SorobanErrorDetail | undefined>(undefined);
+  const fallbackLoggedRef = useRef(false);
+
+  const effectiveRpcUrl = rpcUrl ?? customRpcUrl ?? DEFAULT_RPC_URL;
 
   useEffect(() => {
-    setCustomRpcUrl(readStoredCustomRpcUrl());
-  }, []);
+    setNetwork((prev) => ({ ...prev, rpcUrl: effectiveRpcUrl }));
+  }, [effectiveRpcUrl]);
 
-  const activeRpcUrl = customRpcUrl ?? rpcUrl;
-
-  const [poller, setPoller] = useState<SorobanEventPoller | null>(null);
-
-  // Sync if propContractId is explicitly passed and changes
   useEffect(() => {
     if (propContractId !== undefined) {
       setActiveContractId(propContractId);
@@ -316,179 +330,106 @@ export function SorobanProvider({
   }, [propContractId]);
 
   const setContractId = useCallback((id: string | undefined) => {
-    const trimmed = id?.trim() || undefined;
-    setActiveContractId(trimmed);
-    if (trimmed) {
-      writeSelectedContractToStorage(trimmed);
-    } else {
+    setActiveContractId(id);
+    if (id === undefined) {
       clearSelectedContractFromStorage();
+    } else {
+      writeSelectedContractToStorage(id);
     }
   }, []);
 
   const addContract = useCallback((contract: DeployedContract) => {
     setAvailableContracts((prev) => {
-      const existing = prev.find((c) => c.id === contract.id);
-      let updated: DeployedContract[];
-      if (existing) {
-        updated = prev.map((c) => (c.id === contract.id ? { ...c, ...contract } : c));
-      } else {
-        updated = [...prev, { ...contract, isCustom: true }];
-      }
-      writeContractsToStorage(updated);
-      return updated;
+      const next = [...prev.filter((c) => c.id !== contract.id), contract];
+      writeContractsToStorage(next);
+      return next;
     });
   }, []);
 
-  const removeContract = useCallback(
-    (id: string) => {
-      setAvailableContracts((prev) => {
-        const updated = prev.filter((c) => c.id !== id);
-        writeContractsToStorage(updated);
-        return updated;
-      });
-
-      if (activeContractId === id) {
-        setContractId(getDefaultContractId());
-      }
-    },
-    [activeContractId, setContractId]
-  );
-
-  // Tear down and re-establish the poller cleanly on contractId / rpcUrl change
-  useEffect(() => {
-    // Clear previous events and health to prevent stale leakage
-    setEvents([]);
-    setErrorDetail(undefined);
-    setHealth({
-      connected: false,
-      lastCheck: 0,
-      lastEventTimestamp: null,
-      error: null,
+  const removeContract = useCallback((id: string) => {
+    setAvailableContracts((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      writeContractsToStorage(next);
+      return next;
     });
-
-    let newPoller: SorobanEventPoller;
-    try {
-      newPoller = createSorobanEventPoller(activeRpcUrl, activeContractId);
-    } catch (error) {
-      const detail = extractErrorDetail(error);
-      setErrorDetail(detail);
-      setHealth({
-        connected: false,
-        lastCheck: Date.now(),
-        lastEventTimestamp: null,
-        error: detail.message,
-      });
-      return;
+    if (activeContractId === id) {
+      setContractId(undefined);
     }
-    setPoller(newPoller);
+  }, [activeContractId, setContractId]);
 
-    const unsubHealth = newPoller.onHealth((nextHealth) => {
-      if (nextHealth.error) {
-        setErrorDetail({ message: nextHealth.error });
-      } else {
-        setErrorDetail(undefined);
-      }
-      setHealth(nextHealth);
-    });
-    const unsubEvents = newPoller.onEvents((newEvents) => {
-      setEvents((prev) => {
-        const combined = [...newEvents, ...prev];
-        return combined.slice(0, 200);
-      });
-    });
-
-    try {
-      newPoller.start();
-    } catch (error) {
-      const detail = extractErrorDetail(error);
-      setErrorDetail(detail);
-      setHealth({
-        connected: false,
-        lastCheck: Date.now(),
-        lastEventTimestamp: null,
-        error: detail.message,
-      });
+  const validateEndpoint = useCallback(async (url: string): Promise<RpcValidationResult> => {
+    const normalized = normalizeEndpoint(url);
+    if (normalized.error || !normalized.url) {
+      return normalized.error!;
     }
-
-    return () => {
-      newPoller.stop();
-      unsubHealth();
-      unsubEvents();
-    };
-  }, [activeRpcUrl, activeContractId]);
-
-  const validateEndpoint = useCallback(
-    async (url: string): Promise<RpcValidationResult> => {
-      const { url: normalized, error } = normalizeEndpoint(url);
-      if (error || !normalized) {
-        return error as RpcValidationResult;
-      }
-
-      const result = await callGetHealth(normalized);
-      if (!result.ok) {
-        return result;
-      }
-
-      if (
-        expectedNetworkPassphrase &&
-        result.networkPassphrase &&
-        result.networkPassphrase !== expectedNetworkPassphrase
-      ) {
-        return {
-          ok: false,
-          code: "passphrase-mismatch",
-          message: `Network passphrase mismatch. Expected "${expectedNetworkPassphrase}" but the endpoint reports "${result.networkPassphrase}".`,
-          networkPassphrase: result.networkPassphrase,
-          latestLedger: result.latestLedger,
-        };
-      }
-
-      return result;
-    },
-    [expectedNetworkPassphrase]
-  );
+    return callGetHealth(normalized.url);
+  }, []);
 
   const saveCustomEndpoint = useCallback(
     async (url: string): Promise<RpcValidationResult> => {
       const result = await validateEndpoint(url);
-      if (!result.ok) {
-        return result;
+      if (result.ok) {
+        const normalized = normalizeEndpoint(url);
+        if (normalized.url) {
+          setCustomRpcUrl(normalized.url);
+          try {
+            window.localStorage.setItem(CUSTOM_RPC_STORAGE_KEY, normalized.url);
+          } catch {
+            // ignore storage failures
+          }
+          setNetwork((prev) => ({
+            ...prev,
+            rpcUrl: normalized.url as string,
+            networkPassphrase: result.networkPassphrase ?? prev.networkPassphrase,
+          }));
+        }
       }
-
-      const { url: normalized } = normalizeEndpoint(url);
-      if (!normalized) {
-        return result;
-      }
-
-      try {
-        window.localStorage.setItem(CUSTOM_RPC_STORAGE_KEY, normalized);
-      } catch {
-        // Persisting is best-effort; activation still proceeds for this session.
-      }
-      setCustomRpcUrl(normalized);
       return result;
     },
     [validateEndpoint]
   );
 
   const clearCustomEndpoint = useCallback(() => {
+    setCustomRpcUrl(null);
     try {
       window.localStorage.removeItem(CUSTOM_RPC_STORAGE_KEY);
     } catch {
-      // Ignore storage failures; in-memory state is still reset below.
+      // ignore storage failures
     }
-    setCustomRpcUrl(null);
-  }, []);
+    setNetwork((prev) => ({ ...prev, rpcUrl: rpcUrl ?? DEFAULT_RPC_URL }));
+  }, [rpcUrl]);
 
-  const setNetwork = useCallback((next: SorobanNetwork) => {
-    setNetworkPassphrase(next.networkPassphrase);
-    setCustomRpcUrl(next.rpcUrl);
-  }, []);
+  const poller = useMemo<SorobanEventPoller | null>(() => {
+    if (!network.rpcUrl) return null;
+    return createSorobanEventPoller({
+      rpcUrl: network.rpcUrl,
+      contractId: activeContractId,
+      onEvents: (incoming) => {
+        setEvents((prev) => [...incoming, ...prev].slice(0, 200));
+      },
+      onHealth: (nextHealth) => {
+        setHealth(nextHealth);
+        if (nextHealth.error) {
+          setErrorDetail(extractErrorDetail(nextHealth.error));
+          if (!fallbackLoggedRef.current) {
+            fallbackLoggedRef.current = true;
+            logMockFallback(network.rpcUrl, nextHealth.error);
+          }
+        } else {
+          setErrorDetail(undefined);
+          fallbackLoggedRef.current = false;
+        }
+      },
+    });
+  }, [network.rpcUrl, activeContractId]);
 
-  const network = useMemo<SorobanNetwork>(
-    () => ({ rpcUrl: activeRpcUrl ?? DEFAULT_RPC_URL, networkPassphrase }),
-    [activeRpcUrl, networkPassphrase]
-  );
+  useEffect(() => {
+    if (!poller) return;
+    poller.start();
+    return () => {
+      poller.stop();
+    };
+  }, [poller]);
 
   const value = useMemo<SorobanContextValue>(
     () => ({
@@ -500,7 +441,7 @@ export function SorobanProvider({
       events,
       health,
       poller,
-      rpcUrl: activeRpcUrl,
+      rpcUrl: network.rpcUrl,
       customRpcUrl,
       validateEndpoint,
       saveCustomEndpoint,
@@ -518,40 +459,14 @@ export function SorobanProvider({
       events,
       health,
       poller,
-      activeRpcUrl,
+      network,
       customRpcUrl,
       validateEndpoint,
       saveCustomEndpoint,
       clearCustomEndpoint,
-      network,
-      setNetwork,
       errorDetail,
     ]
   );
 
   return <SorobanContext.Provider value={value}>{children}</SorobanContext.Provider>;
-}
-
-export function useSorobanEvents() {
-  return useSoroban().events;
-}
-
-export function useSorobanHealth() {
-  return useSoroban().health;
-}
-
-export function useSorobanErrorDetail() {
-  return useSoroban().errorDetail;
-}
-
-export function useSorobanRpcConfig() {
-  const { rpcUrl, customRpcUrl, validateEndpoint, saveCustomEndpoint, clearCustomEndpoint } =
-    useSoroban();
-  return { rpcUrl, customRpcUrl, validateEndpoint, saveCustomEndpoint, clearCustomEndpoint };
-}
-
-export function useContractSelection() {
-  const { contractId, setContractId, availableContracts, addContract, removeContract } =
-    useSoroban();
-  return { contractId, setContractId, availableContracts, addContract, removeContract };
 }

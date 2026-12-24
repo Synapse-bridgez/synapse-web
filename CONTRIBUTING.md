@@ -9,6 +9,7 @@ Thanks for your interest in contributing! This guide covers everything you need 
 - [Code of Conduct](#code-of-conduct)
 - [Ways to Contribute](#ways-to-contribute)
 - [Local Setup](#local-setup)
+- [Available Scripts](#available-scripts)
 - [Branch Naming](#branch-naming)
 - [Commit Messages](#commit-messages)
 - [Coding Conventions](#coding-conventions)
@@ -49,6 +50,56 @@ If you are unsure where to start, look for issues labeled `good first issue` or 
    ```
 
 4. **Run the app locally** using the scripts defined in `package.json` (for example `dev`, `start`, or `build`). Refer to the [README](./README.md) for the canonical, up-to-date commands — this guide intentionally does not duplicate them so the two stay in sync.
+
+## Available Scripts
+
+All scripts are defined in the `scripts` block of `package.json` and are run with `npm run <script>`. For CI-specific detail on the check scripts, see [`docs/LINT_AND_CI_GUIDE.md`](./docs/LINT_AND_CI_GUIDE.md).
+
+### Development
+
+| Script  | What it does                                          |
+| ------- | ----------------------------------------------------- |
+| `dev`   | Start the Next.js development server with hot reload. |
+| `start` | Serve a previously built production bundle.           |
+
+### Build
+
+| Script  | What it does                               |
+| ------- | ------------------------------------------ |
+| `build` | Compile and bundle the app for production. |
+
+### Testing
+
+| Script       | What it does                                                      |
+| ------------ | ----------------------------------------------------------------- |
+| `test`       | Run the full unit test suite once (alias for `test:unit`).        |
+| `test:unit`  | Run the Vitest unit test suite once.                              |
+| `test:watch` | Run Vitest in watch mode, re-running affected tests on file save. |
+
+### Lint and format
+
+| Script         | What it does                                                          |
+| -------------- | --------------------------------------------------------------------- |
+| `lint`         | Run ESLint across the project.                                        |
+| `format`       | Rewrite all files with Prettier.                                      |
+| `format:check` | Check formatting without writing; exits non-zero if any file differs. |
+| `typecheck`    | Run `tsc --noEmit` to check types without emitting output.            |
+
+### Release
+
+| Script        | What it does                                                  |
+| ------------- | ------------------------------------------------------------- |
+| `release`     | Cut a release with `semantic-release` (CI use only).          |
+| `release:dry` | Dry-run `semantic-release` to preview what would be released. |
+
+### Before opening a PR
+
+The Git hooks enforce a subset of these automatically:
+
+- **pre-commit** (`.husky/pre-commit`) runs `lint-staged` (Prettier + ESLint on staged files) and `typecheck`.
+- **pre-push** (`.husky/pre-push`) runs `typecheck` and `test:unit`.
+
+Run `npm run typecheck` and `npm run test:unit` locally before pushing to make sure your branch is clean. If a push touches only Markdown files or files under `docs/`, the pre-push hook skips the test suite automatically.
 
 ## Branch Naming
 

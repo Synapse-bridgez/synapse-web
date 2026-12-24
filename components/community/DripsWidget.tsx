@@ -1,41 +1,15 @@
 import { useEffect, useState } from 'react';
+import {
+  getCachedContributors,
+  loadContributors,
+  type Contributor,
+} from '@/lib/community/contributorsCache';
 
-export interface Contributor {
-  login: string;
-  avatar_url: string;
-  contributions: number;
-}
-
-let contributorsPromise: Promise<Contributor[]> | null = null;
-let cachedContributors: Contributor[] | null = null;
-
-function loadContributors(): Promise<Contributor[]> {
-  if (!contributorsPromise) {
-    contributorsPromise = fetch('/contributors.json')
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`Failed to load contributors: ${res.status}`);
-        }
-        return res.json();
-      })
-      .then((data: Contributor[]) => {
-        cachedContributors = data;
-        return data;
-      })
-      .catch((error) => {
-        contributorsPromise = null;
-        if (cachedContributors) {
-          return cachedContributors;
-        }
-        throw error;
-      });
-  }
-  return contributorsPromise;
-}
+export type { Contributor };
 
 export default function DripsWidget() {
-  const [contributors, setContributors] = useState<Contributor[]>(cachedContributors ?? []);
-  const [loading, setLoading] = useState(!cachedContributors);
+  const [contributors, setContributors] = useState<Contributor[]>(getCachedContributors() ?? []);
+  const [loading, setLoading] = useState(!getCachedContributors());
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
