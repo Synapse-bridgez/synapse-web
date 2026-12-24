@@ -63,16 +63,48 @@ precisely the outage this exists to catch.
 
 ### Status codes
 
-| Code  | When                                                                   |
-| ----- | ---------------------------------------------------------------------- |
-| `200` | the route ran and the RPC probe passed — `status: "ok"`, `rpc.reachable: true` |
+| Code  | When                                                                                                                                              |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200` | the route ran and the RPC probe passed — `status: "ok"`, `rpc.reachable: true`                                                                    |
 | `503` | the route ran but the RPC probe failed or timed out — `status: "degraded"`, `rpc.reachable: false`, and `rpc.error` naming the failing dependency |
-| `5xx` | the route did not run: the deployment is down, or the handler itself threw. There is no JSON body to read in this case |
+| `5xx` | the route did not run: the deployment is down, or the handler itself threw. There is no JSON body to read in this case                            |
 
 There is no 4xx: the route takes no input. A monitor should treat "not 200" as
 a failure and read the JSON body's `rpc.reachable` / `rpc.error` to tell an app
 outage apart from an RPC provider outage, which is what the alerting rules below
 do.
+
+## Alert rules
+
+The thresholds below are defined in `lib/telemetry/alertRules.ts` and mirrored
+in `.sentry-alerts.yml`. Those two files are the source of truth; this section
+is a readable summary. `lib/telemetry/alertRules.test.ts` asserts that the rule
+names match between the two files, so any drift is a CI failure.
+
+### Error rate
+
+| Rule                | Severity | Window | Min events | Max error ratio | Max error count |
+| ------------------- | -------- | ------ | ---------- | --------------- | --------------- |
+| Error rate critical | critical | 15 min | 20         | 5%              | 100             |
+| Error rate warning  | warning  | 60 min | 50         | 1%              | 250             |
+
+A rule is suppressed when fewer than `minEvents` errors are present in the
+window — a 100% error rate on one request is not a signal.
+
+### Web Vitals (p75)
+
+| Rule              | Severity | Metric | Window | Min samples | Max p75 | Max regression   |
+| ----------------- | -------- | ------ | ------ | ----------- | ------- | ---------------- |
+| LCP p75 critical  | critical | LCP    | 30 min | 100         | 4000 ms | +50% vs baseline |
+| LCP p75 warning   | warning  | LCP    | 60 min | 100         | 2500 ms | +25% vs baseline |
+| INP p75 critical  | critical | INP    | 30 min | 100         | 500 ms  | +50% vs baseline |
+| INP p75 warning   | warning  | INP    | 60 min | 100         | 200 ms  | +25% vs baseline |
+| CLS p75 warning   | warning  | CLS    | 60 min | 100         | 0.1     | +25% vs baseline |
+| TTFB p75 critical | critical | TTFB   | 30 min | 100         | 1800 ms | +50% vs baseline |
+
+`maxP75` follows Google's published Core Web Vitals "needs improvement"
+boundaries. The regression rule fires when `p75 > baseline × (1 + ratio)` and a
+baseline exists; with no historical data only the absolute check applies.
 
 ## Scheduled check
 

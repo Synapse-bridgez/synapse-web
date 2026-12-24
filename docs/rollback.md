@@ -9,6 +9,13 @@ automated, fast rollback trigger that does not depend on a human noticing a
 regression, plus the manual overrides and anti-flap guards that make such a
 mechanism safe to leave running unattended.
 
+> **See also:** [`docs/deploy/canary-rollout.md`](./deploy/canary-rollout.md) covers the canary
+> promotion flow that precedes a rollback. The rollback and canary systems
+> operate independently — the rollback workflow evaluates post-deploy health
+> signals; the canary controller gates the deploy before 100% traffic is
+> reached. If a regression makes it past the canary, the rollback workflow is
+> the second line of defence.
+
 | File                                     | Role                                                                    |
 | ---------------------------------------- | ----------------------------------------------------------------------- |
 | `.github/workflows/rollback.yml`         | The workflow: three entry points, state persistence, the alias move.    |
@@ -140,6 +147,12 @@ Always available, via **Actions → Rollback → Run workflow**:
 
 `never` is checked before the health-signal source, so a deliberate "do not roll
 back" still works when the monitoring integration is misconfigured.
+
+For mid-deploy overrides (before the rollout reaches 100%), see the canary
+controller commands in [`docs/deploy/canary-rollout.md`](./deploy/canary-rollout.md#manual-override).
+The canary controller's `rollback` and `promote` subcommands operate on the
+active rolling release and are distinct from the post-deploy rollback workflow
+described here.
 
 ## The anti-flap circuit breaker
 
