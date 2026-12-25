@@ -38,6 +38,17 @@ describe("useSorobanStatus", () => {
     expect(result.current.status).toBe("error");
   });
 
+  it("exposes the last poll error after a previously healthy poll (#686)", () => {
+    healthMock.mockReturnValue({ connected: true, error: null, lastEventTimestamp: null });
+    const { result, rerender } = renderHook(() => useSorobanStatus());
+    expect(result.current.errorMessage).toBeNull();
+
+    healthMock.mockReturnValue({ connected: false, error: "timeout", lastEventTimestamp: null });
+    rerender();
+    expect(result.current.status).toBe("error");
+    expect(result.current.errorMessage).toBe("timeout");
+  });
+
   it("clears the error and recovers after a successful retry (issue #577)", () => {
     healthMock.mockReturnValue({ connected: false, error: "boom", lastEventTimestamp: null });
     const { result, rerender } = renderHook(() => useSorobanStatus());

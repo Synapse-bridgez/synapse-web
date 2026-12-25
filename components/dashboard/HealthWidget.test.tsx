@@ -58,6 +58,23 @@ describe("HealthWidget", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Down");
   });
 
+  it("stops showing Healthy when a successful poll is followed by a failed one (#686)", () => {
+    const health = { latencyMs: 120, lastEventTimestamp: NOW - 5_000 };
+    setStatus("connected", health);
+    const { rerender } = render(<HealthWidget />);
+    expect(screen.getByRole("status")).toHaveTextContent("Healthy");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    mockStatus.mockReturnValue({ status: "error", errorMessage: "RPC timed out", health });
+    rerender(<HealthWidget />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Down");
+    expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
+    expect(screen.getByText("Unreachable")).toBeInTheDocument();
+    expect(screen.queryByText("120 ms")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("RPC timed out");
+  });
+
   it("shows Degraded when latency exceeds the default threshold", () => {
     setStatus("connected", { latencyMs: 2_500, lastEventTimestamp: NOW - 1_000 });
     render(<HealthWidget />);
