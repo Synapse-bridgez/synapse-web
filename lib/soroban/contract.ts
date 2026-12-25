@@ -54,14 +54,32 @@ const FAILURE_THRESHOLD = 2;
 const contractAbiCache = new Map<string, unknown>();
 
 /**
+ * Rejects contract ids that cannot name a contract, so a missing setting fails
+ * here with a readable message instead of deep inside the Stellar SDK or RPC.
+ */
+function assertContractId(contractId: unknown): asserts contractId is string {
+  if (typeof contractId !== "string") {
+    const received = contractId === null ? "null" : typeof contractId;
+    throw new Error(`Invalid contract id: expected a non-empty string, received ${received}.`);
+  }
+  if (contractId.trim() === "") {
+    throw new Error("Invalid contract id: expected a non-empty string, received an empty one.");
+  }
+}
+
+/**
  * Returns the cached ABI for a contract id, or resolves it via `resolver` and
  * stores the result. Concurrent callers for the same id share the in-flight
  * promise so the resolver runs at most once per id.
+ *
+ * `contractId` must be a non-empty string; anything else rejects with an
+ * `Error` before `resolver` runs.
  */
-export function getCachedContractAbi<T>(
+export async function getCachedContractAbi<T>(
   contractId: string,
   resolver: () => Promise<T>
 ): Promise<T> {
+  assertContractId(contractId);
   const cached = contractAbiCache.get(contractId);
   if (cached !== undefined) {
     return Promise.resolve(cached as T);
@@ -247,6 +265,9 @@ export class RpcEndpointManager {
 /**
  * Builds, simulates, signs (via the connected wallet), submits, and polls a
  * Soroban contract invocation to completion.
+ *
+ * `contractId` must be a non-empty string; anything else rejects with an
+ * `Error` before any network request or signature prompt.
  */
 export async function invokeContract(
   rpcUrl: string,
@@ -255,6 +276,7 @@ export async function invokeContract(
   method: string,
   args: xdr.ScVal[] = []
 ): Promise<ContractCallResult> {
+  assertContractId(contractId);
   const server = new rpc.Server(rpcUrl);
   const account = await server.getAccount(sourceAddress);
   const contract = new Contract(contractId);
@@ -292,6 +314,9 @@ export async function invokeContract(
 /**
  * Runs a read-only contract simulation (no signing, no submission) — used for
  * simple accessor methods like health()/version() that don't mutate state.
+ *
+ * `contractId` must be a non-empty string; anything else rejects with an
+ * `Error` before any network request.
  */
 export async function simulateContractCall(
   rpcUrl: string,
@@ -300,6 +325,7 @@ export async function simulateContractCall(
   method: string,
   args: xdr.ScVal[] = []
 ) {
+  assertContractId(contractId);
   const server = new rpc.Server(rpcUrl);
   let account;
   try {
@@ -357,6 +383,8 @@ export async function simulateContractCall(
  * Estimates the network fee for a contract invocation from the resource usage
  * reported by `simulateContractCall`. Used by the simulation-preview flow to
  * surface the cost before the user signs.
+ *
+ * `contractId` must be a non-empty string, as for `simulateContractCall`.
  */
 export async function estimateContractCallFee(
   rpcUrl: string,
