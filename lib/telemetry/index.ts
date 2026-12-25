@@ -224,6 +224,17 @@ export function logDebug(
 }
 
 /**
+ * Structured logger facade over `logEvent`, tagging each entry with its level.
+ * Fire-and-forget: never throws.
+ */
+export const logger = {
+  debug: logDebug,
+  info: (eventName: string, context: Record<string, unknown> = {}): void =>
+    logEvent(eventName, { level: "info", ...context }),
+  warn: logWarning,
+};
+
+/**
  * Report a web vitals metric to the telemetry provider.
  */
 export function reportWebVital(metric: {
