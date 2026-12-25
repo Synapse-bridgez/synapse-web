@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { subscribeAnnouncements, type Announcement } from "@/lib/a11y/announce";
+import {
+  createAnnouncementQueue,
+  subscribeAnnouncements,
+  type Announcement,
+} from "@/lib/a11y/announce";
 
 const SR_ONLY_STYLE: React.CSSProperties = {
   position: "absolute",
@@ -20,19 +24,27 @@ export function LiveRegion() {
   const [assertiveMessage, setAssertiveMessage] = useState("");
 
   useEffect(() => {
+    // One queue per region, so a long polite backlog never delays an alert.
+    const politeQueue = createAnnouncementQueue(setPoliteMessage);
+    const assertiveQueue = createAnnouncementQueue(setAssertiveMessage);
+
     const unsubscribe = subscribeAnnouncements((announcement: Announcement) => {
       if (announcement.politeness === "assertive") {
-        setAssertiveMessage(announcement.message);
+        assertiveQueue.push(announcement.message);
       } else {
-        setPoliteMessage(announcement.message);
+        politeQueue.push(announcement.message);
       }
     });
 
     return () => {
       unsubscribe();
+      politeQueue.dispose();
+      assertiveQueue.dispose();
     };
   }, []);
 
+  // Both regions stay mounted while empty: assistive tech only reports changes
+  // to a live region it already knows about.
   return (
     <div style={SR_ONLY_STYLE}>
       <div role="status" aria-live="polite" aria-atomic="true" data-testid="live-region-polite">
