@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -433,6 +433,54 @@ describe("evaluateAlerts", () => {
     expect(fired).toHaveLength(2);
     expect(fired.every((d) => d.fired)).toBe(true);
     expect(ALERT_THRESHOLDS).toHaveLength(8);
+  });
+});
+
+describe("evaluateAlerts — a rule that throws", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("logs the rule, value and error once, and still fires the next error-rate rule", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken: ErrorRateThreshold = {
+      ...CRITICAL_ERROR_RATE,
+      name: "Broken rule",
+      get maxErrorRatio(): number {
+        throw new Error("bad\nthreshold");
+      },
+    };
+
+    const decisions = evaluateAlerts([broken, CRITICAL_ERROR_RATE], {
+      errorRate: [{ scope: SCOPE, totalEvents: 1000, errorEvents: 74 }],
+    });
+
+    expect(firedAlerts(decisions).map((d) => d.threshold.name)).toEqual(["Error rate critical"]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      '[telemetry] alert rule "Broken rule" failed to evaluate (errorEvents=74 totalEvents=1000): "bad\\nthreshold"'
+    );
+  });
+
+  it("does the same for Web Vitals rules", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken: WebVitalsThreshold = {
+      ...LCP_WARNING,
+      name: "Broken LCP rule",
+      get maxP75(): number {
+        throw new Error("no budget");
+      },
+    };
+
+    const decisions = evaluateAlerts([broken, LCP_WARNING], {
+      webVitals: [{ scope: SCOPE, metric: "LCP", sampleCount: 500, p75: 3000, baselineP75: null }],
+    });
+
+    expect(firedAlerts(decisions).map((d) => d.threshold.name)).toEqual(["LCP p75 warning"]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      '[telemetry] alert rule "Broken LCP rule" failed to evaluate (metric=LCP p75=3000 baselineP75=null): "no budget"'
+    );
   });
 });
 
