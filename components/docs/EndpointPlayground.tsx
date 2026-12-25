@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ABI_ENDPOINTS, AMBER, BORDER, DIM, MONO } from "@/lib/constants";
 import { encodeArg } from "@/lib/soroban/args";
 import { simulateCall, submitCall } from "@/lib/soroban/contract";
-import { LiveRegion } from "@/components/ui/LiveRegion";
+import { announce } from "@/lib/a11y/announce";
 
 const STATE_CHANGING = new Set(["one-time", "relay_signer", "admin"]);
 
@@ -46,7 +46,9 @@ export function EndpointPlayground({ endpoint }: { endpoint: (typeof ABI_ENDPOIN
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
       const status = readHttpStatus(caught);
-      setError(status !== null ? `HTTP ${status}: ${message}` : message);
+      const reason = status !== null ? `HTTP ${status}: ${message}` : message;
+      setError(reason);
+      announce(`Request failed: ${reason}`, "assertive");
     } finally {
       setBusy(false);
       if (action === "submit") setConfirming(false);
@@ -76,12 +78,10 @@ export function EndpointPlayground({ endpoint }: { endpoint: (typeof ABI_ENDPOIN
         </div>
       )}
       {error && (
-        <LiveRegion>
-          <div style={{ border: "1px solid #EF5350", background: "#1A1113", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
-            <span style={{ fontFamily: MONO, fontSize: 9, color: "#EF5350", letterSpacing: "0.08em" }}>REQUEST FAILED</span>
-            <pre style={{ fontFamily: MONO, fontSize: 10, color: "#EF5350", whiteSpace: "pre-wrap", margin: 0 }}>{error}</pre>
-          </div>
-        </LiveRegion>
+        <div style={{ border: "1px solid #EF5350", background: "#1A1113", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={{ fontFamily: MONO, fontSize: 9, color: "#EF5350", letterSpacing: "0.08em" }}>REQUEST FAILED</span>
+          <pre style={{ fontFamily: MONO, fontSize: 10, color: "#EF5350", whiteSpace: "pre-wrap", margin: 0 }}>{error}</pre>
+        </div>
       )}
       {result && <pre style={{ fontFamily: MONO, fontSize: 10, color: "#66BB6A", whiteSpace: "pre-wrap", margin: 0 }}>{result}</pre>}
     </div>
