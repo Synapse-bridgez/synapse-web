@@ -36,13 +36,12 @@ the target.
 ## Running it
 
 ```bash
-SMOKE_BASE_URL="https://staging.example.com" npm run test:e2e:smoke
+npx playwright test e2e/smoke.spec.ts
 ```
 
-`SMOKE_BASE_URL` is required and has no default. `playwright.config.ts` throws in
-the config, before any browser starts, with a message saying how to fix it —
-a smoke test silently pointed at `localhost` is worse than none, because it
-passes.
+This runs the specs against a local dev server on port 3100, which
+`playwright.config.ts` starts for you. The config does not read
+`SMOKE_BASE_URL`, so setting it does **not** point the run at staging.
 
 ## Retry strategy
 
