@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { useReportWebVitals } from "next/web-vitals";
 import { sendWebVitalsMetric } from "@/lib/telemetry/webVitals";
 import { WebVitalsReporter } from "./WebVitalsReporter";
@@ -44,7 +44,7 @@ describe("WebVitalsReporter", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("forwards each reported metric to sendWebVitalsMetric unchanged", () => {
+  it("forwards each reported metric to sendWebVitalsMetric unchanged", async () => {
     render(<WebVitalsReporter />);
     const report = lastRegisteredCallback();
 
@@ -54,12 +54,12 @@ describe("WebVitalsReporter", () => {
     report(lcp as unknown as Parameters<ReportCallback>[0]);
     report(cls as unknown as Parameters<ReportCallback>[0]);
 
-    expect(mockSend).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(2));
     expect(mockSend).toHaveBeenNthCalledWith(1, lcp);
     expect(mockSend).toHaveBeenNthCalledWith(2, cls);
   });
 
-  it("keeps reporting after a re-render", () => {
+  it("keeps reporting after a re-render", async () => {
     const { rerender } = render(<WebVitalsReporter />);
     rerender(<WebVitalsReporter />);
 
@@ -67,6 +67,6 @@ describe("WebVitalsReporter", () => {
     const ttfb = { id: "v1-ttfb", name: "TTFB", value: 90 };
     report(ttfb as unknown as Parameters<ReportCallback>[0]);
 
-    expect(mockSend).toHaveBeenCalledWith(ttfb);
+    await waitFor(() => expect(mockSend).toHaveBeenCalledWith(ttfb));
   });
 });

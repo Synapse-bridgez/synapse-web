@@ -25,6 +25,9 @@ export let transportFailureCount = 0;
 /** Failures required before the one-shot warning is surfaced. */
 export const TRANSPORT_FAILURE_THRESHOLD = 3;
 
+/** Event emitted when a Web Vital measurement exceeds its budget. */
+export const WEB_VITALS_BUDGET_EXCEEDED_EVENT = "web_vitals.budget_exceeded";
+
 let transportWarningEmitted = false;
 
 type TelemetryProvider = (error: unknown, context: Record<string, unknown>) => void;
@@ -222,6 +225,17 @@ export function logDebug(
 ): void {
   logEvent(eventName, { level: "debug", ...context });
 }
+
+/**
+ * Structured logger facade over `logEvent`, tagging each entry with its level.
+ * Fire-and-forget: never throws.
+ */
+export const logger = {
+  debug: logDebug,
+  info: (eventName: string, context: Record<string, unknown> = {}): void =>
+    logEvent(eventName, { level: "info", ...context }),
+  warn: logWarning,
+};
 
 /**
  * Report a web vitals metric to the telemetry provider.

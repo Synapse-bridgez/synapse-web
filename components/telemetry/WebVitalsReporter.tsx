@@ -1,65 +1,38 @@
 "use client";
 
-import { useEffect } from "react";
+import { useReportWebVitals } from "next/web-vitals";
+
+type ReportCallback = Parameters<typeof useReportWebVitals>[0];
+
+type WebVitalsModule = typeof import("@/lib/telemetry/webVitals");
+
+let webVitalsModule: Promise<WebVitalsModule> | null = null;
 
 /**
- * Cached promise for the lazily-loaded telemetry module.
- *
- * The telemetry entry pulls in alert rules and transport code that are not
- * needed for first paint. Importing it statically would ship all of that in the
- * initial bundle for every page, so we defer it until the first metric is
- * reported and reuse the same promise for every subsequent report.
+ * Loads the telemetry code on the first metric rather than statically, so it
+ * stays out of the initial chunk, and shares that load between metrics.
  */
-let telemetryModulePromise: Promise<typeof import("@/lib/telemetry")> | null = null;
-
-function loadTelemetry(): Promise<typeof import("@/lib/telemetry")> {
-  if (!telemetryModulePromise) {
-    telemetryModulePromise = import("@/lib/telemetry");
-  }
-  return telemetryModulePromise;
-}
-
-interface WebVitalsMetric {
-  name: string;
-  value: number;
-  id: string;
+function loadWebVitals(): Promise<WebVitalsModule> {
+  webVitalsModule ??= import("@/lib/telemetry/webVitals");
+  return webVitalsModule;
 }
 
 /**
- * Reports Core Web Vitals to the telemetry module.
- *
- * The telemetry module is loaded lazily on the first metric so alert rules and
- * transport stay out of the initial chunk. Metrics are still recorded once the
- * dynamic import resolves.
+ * Declared at module scope because `useReportWebVitals` re-subscribes whenever
+ * the callback identity changes.
  */
+const report: ReportCallback = (metric) => {
+  void loadWebVitals()
+    .then(({ sendWebVitalsMetric }) => sendWebVitalsMetric(metric))
+    .catch(() => {
+      // Best-effort: never break the page, and let the next metric retry the load.
+      webVitalsModule = null;
+    });
+};
+
+/** Reports Core Web Vitals to the telemetry module. */
 export function WebVitalsReporter(): null {
-  useEffect(() => {
-    let cancelled = false;
-
-    const report = (metric: WebVitalsMetric) => {
-      void loadTelemetry()
-        .then((telemetry) => {
-          if (cancelled) return;
-          telemetry.recordWebVital?.(metric.name, metric.value, metric.id);
-        })
-        .catch(() => {
-          // Telemetry is best-effort; never let a failed load break the page.
-        });
-    };
-
-    const handleMetric = (event: Event) => {
-      const detail = (event as CustomEvent<WebVitalsMetric>).detail;
-      if (detail) report(detail);
-    };
-
-    window.addEventListener("web-vitals", handleMetric as EventListener);
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("web-vitals", handleMetric as EventListener);
-    };
-  }, []);
-
+  useReportWebVitals(report);
   return null;
 }
 
