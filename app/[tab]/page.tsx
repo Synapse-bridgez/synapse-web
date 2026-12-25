@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { TABS, isTab } from "@/lib/tabs";
+import { TAB_IDS, isTab, type TabId } from "@/lib/tabs";
 
 /**
  * Prerender one static page per tab.
@@ -9,8 +9,8 @@ import { TABS, isTab } from "@/lib/tabs";
  * latency to the very first paint that the Lighthouse budgets in
  * `lighthouserc.js` exist to protect.
  */
-export function generateStaticParams(): Array<{ tab: string }> {
-  return TABS.map((tab) => ({ tab }));
+export function generateStaticParams(): Array<{ tab: TabId }> {
+  return TAB_IDS.map((tab) => ({ tab }));
 }
 
 /** Unknown tab segments 404 instead of silently rendering the dashboard. */
