@@ -12,9 +12,10 @@ Use Node 20, the version pinned in [`.nvmrc`](../.nvmrc):
 nvm install && nvm use   # reads .nvmrc
 ```
 
-`npm run dev` and the other scripts run `scripts/check-toolchain.mjs` first. If
-your Node version does not match `.nvmrc`, it exits non-zero and prints the
-required version, the version it detected, and a hint to run `nvm use`.
+To check your toolchain, run `node scripts/check-toolchain.mjs`. If your Node
+version does not match `.nvmrc`, it exits non-zero and prints the required
+version, the version it detected, and a hint to run `nvm use`. CI runs the same
+check; the npm scripts do not run it for you.
 
 ## Run it locally
 
@@ -93,16 +94,26 @@ reads take over. The merge happens in
 ## Scripts
 
 ```bash
+npm run dev          # Development server with hot reload
 npm run build        # Production build
+npm run start        # Serve the production build
 npm run lint         # ESLint
+npm run typecheck    # Type-check without emitting
 npm run test         # Unit + component suite, once
+npm run test:unit    # Same suite; the name the pre-push hook uses
 npm run test:watch   # Unit + component suite, watch mode
-npm run e2e:install  # One-time: download the Playwright browsers
-npm run e2e          # E2E suite across Chromium, Firefox and WebKit
 npm run format       # Prettier (writes)
 npm run format:check # Prettier (check)
-npx tsc --noEmit     # Type-check without emitting
-npm run docs:build   # Build this documentation site into docs-dist/
+npm run release:dry  # Preview the next release without publishing
+npm run release      # Cut a release (CI use only)
+```
+
+The E2E suite and the documentation site have no npm script. Run them directly:
+
+```bash
+npx playwright install chromium              # One-time: download the browser
+npx playwright test                          # E2E suite, in Chromium
+node scripts/docs/build.mjs --out docs-dist  # Build this documentation site
 ```
 
 `npm run build` prerenders every route: the app has no server component that
@@ -113,7 +124,7 @@ needs a request, so the dashboard is a fully static artifact.
 The site you are reading is built from the `docs/` directory in this repository:
 
 ```bash
-npm run docs:build
+node scripts/docs/build.mjs --out docs-dist
 ```
 
 Output lands in `docs-dist/`, which is gitignored. `--base` sets the path prefix

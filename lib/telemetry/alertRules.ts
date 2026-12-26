@@ -372,7 +372,39 @@ export function evaluateWebVitals(
   return { ...base, fired: false, breach: null, suppressedBy: "within-threshold" };
 }
 
-/** Evaluates a whole threshold registry against a batch of samples. */
+/**
+ * Runs one rule, logging instead of propagating if it throws. `run` returns
+ * `null` when the rule does not apply to the sample.
+ *
+ * Rules have no separate id: `name` is the unique key they are reconciled by.
+ * The message goes through `JSON.stringify` so a multi-line error stays on one
+ * log line.
+ */
+function evaluateSafely(
+  threshold: AlertThreshold,
+  value: Readonly<Record<string, unknown>>,
+  run: () => AlertDecision | null
+): AlertDecision | null {
+  try {
+    return run();
+  } catch (error) {
+    const observed = Object.entries(value)
+      .map(([key, v]) => `${key}=${String(v)}`)
+      .join(" ");
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[telemetry] alert rule "${threshold?.name ?? "(unnamed)"}" failed to evaluate (${observed}): ${JSON.stringify(message)}`
+    );
+    return null;
+  }
+}
+
+/**
+ * Evaluates a whole threshold registry against a batch of samples.
+ *
+ * A rule that throws is logged and contributes no decision; every other rule
+ * in the batch is still evaluated.
+ */
 export function evaluateAlerts(
   thresholds: readonly AlertThreshold[],
   samples: {
@@ -384,17 +416,26 @@ export function evaluateAlerts(
 
   for (const sample of samples.errorRate ?? []) {
     for (const threshold of thresholds) {
-      if (threshold.kind === "error-rate") {
-        decisions.push(evaluateErrorRate(threshold, sample));
-      }
+      const decision = evaluateSafely(
+        threshold,
+        { errorEvents: sample?.errorEvents, totalEvents: sample?.totalEvents },
+        () => (threshold.kind === "error-rate" ? evaluateErrorRate(threshold, sample) : null)
+      );
+      if (decision) decisions.push(decision);
     }
   }
 
   for (const sample of samples.webVitals ?? []) {
     for (const threshold of thresholds) {
-      if (threshold.kind === "web-vitals" && threshold.metric === sample.metric) {
-        decisions.push(evaluateWebVitals(threshold, sample));
-      }
+      const decision = evaluateSafely(
+        threshold,
+        { metric: sample?.metric, p75: sample?.p75, baselineP75: sample?.baselineP75 },
+        () =>
+          threshold.kind === "web-vitals" && threshold.metric === sample.metric
+            ? evaluateWebVitals(threshold, sample)
+            : null
+      );
+      if (decision) decisions.push(decision);
     }
   }
 
