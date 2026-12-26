@@ -82,21 +82,12 @@ export default function HealthWidget({
 }: HealthWidgetProps) {
   const status = useSorobanStatus();
 
-  const errorDetail = status.errorDetail;
-
   const { state, rpcReachable, latencyMs, lastEventAt } = useMemo(() => {
+    // The hook reports "error" whenever the last poll failed, so a previous
+    // healthy result can never mask an outage.
     const reachable = status.status === "connected";
-  const { state, rpcReachable, latencyMs, lastEventAt, errorMessage } = useMemo(() => {
-    const error =
-      typeof status.error === "string" && status.error.length > 0
-        ? status.error
-        : status.health.error instanceof Error
-          ? status.health.error.message
-          : typeof status.health.error === "string" && status.health.error.length > 0
-            ? status.health.error
-            : null;
-    const reachable = status.status === "connected" && !error;
-    const latency = status.health.latencyMs ?? null;
+    // latencyMs belongs to the last *successful* poll; don't present it as current.
+    const latency = reachable ? (status.health.latencyMs ?? null) : null;
     const lastEvent = status.health.lastEventTimestamp;
 
     let next: HealthState;
@@ -117,7 +108,6 @@ export default function HealthWidget({
       rpcReachable: reachable,
       latencyMs: latency,
       lastEventAt: lastEvent,
-      errorMessage: error,
     };
   }, [status, staleAfterMs, slowLatencyMs]);
 
@@ -155,19 +145,11 @@ export default function HealthWidget({
           <dt className="text-xs text-muted-foreground">Last processed event</dt>
           <dd className="font-medium text-foreground">{formatSince(lastEventAt)}</dd>
         </div>
-        {errorDetail ? (
-          <div className="col-span-2">
-            <dt className="text-xs text-muted-foreground">Error detail</dt>
-            <dd className={`font-medium break-words ${styles.text}`}>
-              {errorDetail.message}
-              {errorDetail.code !== undefined && errorDetail.code !== null ? (
-                <span className="ml-1 text-xs text-muted-foreground">({errorDetail.code})</span>
-              ) : null}
-        {errorMessage ? (
+        {status.errorMessage ? (
           <div className="col-span-2">
             <dt className="text-xs text-muted-foreground">Error</dt>
             <dd className={`font-medium break-words ${styles.text}`} role="alert">
-              {errorMessage}
+              {status.errorMessage}
             </dd>
           </div>
         ) : null}

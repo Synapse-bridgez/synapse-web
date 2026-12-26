@@ -470,3 +470,27 @@ export function SorobanProvider({
 
   return <SorobanContext.Provider value={value}>{children}</SorobanContext.Provider>;
 }
+
+export function useSorobanEvents() {
+  return useSoroban().events;
+}
+
+export function useSorobanHealth() {
+  return useSoroban().health;
+}
+
+export function useSorobanErrorDetail() {
+  return useSoroban().errorDetail;
+}
+
+export function useSorobanRpcConfig() {
+  const { rpcUrl, customRpcUrl, validateEndpoint, saveCustomEndpoint, clearCustomEndpoint } =
+    useSoroban();
+  return { rpcUrl, customRpcUrl, validateEndpoint, saveCustomEndpoint, clearCustomEndpoint };
+}
+
+export function useContractSelection() {
+  const { contractId, setContractId, availableContracts, addContract, removeContract } =
+    useSoroban();
+  return { contractId, setContractId, availableContracts, addContract, removeContract };
+}

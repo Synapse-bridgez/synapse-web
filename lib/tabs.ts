@@ -64,6 +64,18 @@ export function tabPath(tab: Tab): string {
 }
 
 /**
+ * DOM id of the shell's single tab panel. Only the active tab's content is
+ * mounted, so every tab controls this one element: a per-tab panel id would
+ * leave each inactive tab's `aria-controls` pointing at nothing.
+ */
+export const TAB_PANEL_ID = "shell-tabpanel";
+
+/** DOM id of a tab's button, referenced by the panel's `aria-labelledby`. */
+export function tabButtonId(tab: Tab): string {
+  return `tab-${tab}`;
+}
+
+/**
  * Every tab as an absolute-path route, for tooling that audits "the app's
  * routes".
  *

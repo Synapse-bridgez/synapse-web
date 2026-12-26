@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Shell } from "./Shell";
 import { ToastProvider } from "@/components/ui/Toast";
-import { TABS } from "@/lib/tabs";
+import { TAB_PANEL_ID, TABS } from "@/lib/tabs";
 
 const notFoundMock = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -167,12 +167,28 @@ describe("Shell tab bar — ARIA and keyboard", () => {
   it("links each tab to its panel via aria-controls / aria-labelledby", () => {
     renderShell();
     const tab = screen.getByRole("tab", { name: /DASHBOARD/i });
-    expect(tab).toHaveAttribute("aria-controls", "tabpanel-dashboard");
+    expect(tab).toHaveAttribute("aria-controls", TAB_PANEL_ID);
     expect(tab).toHaveAttribute("id", "tab-dashboard");
 
     const panel = screen.getByRole("tabpanel");
     expect(panel).toHaveAttribute("aria-labelledby", "tab-dashboard");
-    expect(panel).toHaveAttribute("id", "tabpanel-dashboard");
+    expect(panel).toHaveAttribute("id", TAB_PANEL_ID);
+  });
+
+  it("points every tab at the rendered panel and relabels it on keyboard navigation (#678)", () => {
+    window.history.replaceState(null, "", "/dashboard");
+    renderShell();
+    const panel = screen.getByRole("tabpanel");
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(TABS.length);
+    for (const tab of tabs) {
+      expect(document.getElementById(tab.getAttribute("aria-controls")!)).toBe(panel);
+    }
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: /DASHBOARD/i }), { key: "ArrowRight" });
+    const active = screen.getByRole("tab", { selected: true });
+    expect(active).toHaveAttribute("id", "tab-transactions");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", active.id);
   });
 
   it("switches tab on click and updates aria-selected", () => {

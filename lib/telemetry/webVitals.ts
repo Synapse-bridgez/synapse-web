@@ -1,3 +1,5 @@
+import { logEvent, WEB_VITALS_BUDGET_EXCEEDED_EVENT } from "./index";
+
 export interface WebVitalsMetric {
   id: string;
   name: "FCP" | "LCP" | "CLS" | "FID" | "TTFB" | "INP" | string;
@@ -56,6 +58,17 @@ export function getMetricRating(
 }
 
 /**
+ * Emits one telemetry event when a metric exceeds its budget (the "good"
+ * target in webVitalsBudget.md). Metrics within budget, or without one, emit
+ * nothing. Outside production `logEvent` surfaces this as a console warning.
+ */
+function reportBudgetBreach(name: string, value: number): void {
+  const budget = WEB_VITALS_THRESHOLDS[name as WebVitalsMetricName]?.good;
+  if (budget === undefined || value <= budget) return;
+  logEvent(WEB_VITALS_BUDGET_EXCEEDED_EVENT, { metric: name, value, budget });
+}
+
+/**
  * Determines whether the current session should report telemetry based on sampling rate.
  */
 export function shouldSample(
@@ -83,6 +96,8 @@ export function sendWebVitalsMetric(
 
   if (!enabled) return false;
   if (!shouldSample(sampleRate)) return false;
+
+  reportBudgetBreach(metric.name, metric.value);
 
   const rating = metric.rating || getMetricRating(metric.name, metric.value);
   const payload = {
