@@ -25,6 +25,9 @@ export let transportFailureCount = 0;
 /** Failures required before the one-shot warning is surfaced. */
 export const TRANSPORT_FAILURE_THRESHOLD = 3;
 
+/** Event emitted when a Web Vital measurement exceeds its budget. */
+export const WEB_VITALS_BUDGET_EXCEEDED_EVENT = "web_vitals.budget_exceeded";
+
 let transportWarningEmitted = false;
 
 type TelemetryProvider = (error: unknown, context: Record<string, unknown>) => void;

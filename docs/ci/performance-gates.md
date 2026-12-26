@@ -32,65 +32,79 @@ npm run build && node scripts/ci/bundle-budget.mjs --dry-run
 **Raising a budget** is a normal change to `bundle-budget.json` in the PR that
 needs the headroom. Say in the PR description what was added and why.
 
+### Manual check: uncompressed initial JS
+
+[`scripts/check-bundle-budget.mjs`](../../scripts/check-bundle-budget.mjs) does
+not run in CI. It sums the **uncompressed** initial JS listed in
+`.next/build-manifest.json` and fails above **750 KiB**, a limit hardcoded in the
+script. It reads `bundle-budget.json` but only understands a list of entries, so
+the budgets in the table above are not applied by it.
+
+```bash
+npm run build && node scripts/check-bundle-budget.mjs
+```
+
 ## Lighthouse CI
 
-`@lhci/cli` (pinned, run through `npx`) audits each key route **5 times** and
-asserts against the **median run** (`aggregationMethod: "median-run"`). One
-slow run on a noisy shared runner therefore can't fail the build.
+`@lhci/cli` (pinned, run through `npx`) audits `/dashboard`, `/transactions`,
+`/admin` and `/docs`, **3 times** each. `lighthouserc.js` sets no
+`aggregationMethod`, so LHCI's default applies: an assertion passes if any of the
+runs meets it.
 
-| Category / metric        | Threshold | Baseline median |
-| ------------------------ | --------: | --------------: |
-| Performance              |    ≥ 0.90 |             100 |
-| Accessibility            |    ≥ 0.95 |  96 (see below) |
-| Best practices           |    ≥ 0.90 |             100 |
-| SEO                      |    ≥ 0.95 |             100 |
-| Largest Contentful Paint | ≤ 2500 ms |         ~620 ms |
-| Total Blocking Time      |  ≤ 300 ms |            0 ms |
-| Cumulative Layout Shift  |    ≤ 0.10 |               0 |
+**The score thresholds only warn; they do not fail the job.**
+
+| Assertion         | Threshold | Level     | Baseline median |
+| ----------------- | --------: | --------- | --------------: |
+| Performance       |    ≥ 0.90 | warn      |             100 |
+| Accessibility     |    ≥ 0.90 | warn      |  96 (see below) |
+| Best practices    |    ≥ 0.90 | warn      |             100 |
+| SEO               |    ≥ 0.90 | warn      |             100 |
+| Errors in console |         0 | warn      |               – |
+| HTTP status code  |       2xx | **error** |               – |
+
+Largest Contentful Paint, Total Blocking Time and Cumulative Layout Shift are in
+the reports but have no thresholds of their own.
 
 The baseline was measured with the desktop preset on a local production build
-(`next start`). The metric ceilings are the Core Web Vitals "good" boundaries.
-TBT stands in for INP, which a lab run can't measure. The one pre-existing
-accessibility failure is `color-contrast`. Fixing baseline findings is out of
-scope for #155 and tracked as follow-up.
+(`next start`). The one pre-existing accessibility failure is `color-contrast`.
+Fixing baseline findings is out of scope for #155 and tracked as follow-up.
 
 ### Which deployment is audited
 
 | Job                         | Runs on                                           | Target                                                              |
 | --------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
 | **Lighthouse CI**           | every PR and push to `main`                       | the PR's own production build, served by `next start` on the runner |
-| **Lighthouse CI (preview)** | `deployment_status` = success, non-production env | the preview URL the hosting platform reports                        |
+| **Lighthouse CI (preview)** | `deployment_status` = success, non-production env | intended to be the preview URL; not working, see below              |
 
-The preview job is how the gate runs "against the PR's preview deployment".
-It works with any host that reports GitHub deployments, which Vercel's Git
-integration does out of the box. Until preview deployments (#152) are live,
-the local-build job enforces the same thresholds against the same code, so the
-gate is useful from day one. If previews sit behind Vercel Deployment
-Protection, add the `VERCEL_AUTOMATION_BYPASS_SECRET` repository secret.
+The preview job does not audit the preview deployment today. It passes the URL
+as `LHCI_BASE_URL`, but `lighthouserc.js` reads `LIGHTHOUSE_ORIGIN`, so the audit
+still targets `localhost`. Do not rely on it as a gate.
 
-Full HTML/JSON reports for every run are uploaded as the
-`lighthouse-reports-<sha>` workflow artifact.
+Browsable HTML reports come from the separate
+[`lighthouse.yml`](../../.github/workflows/lighthouse.yml) workflow, which audits
+the PR and its base, uploads the reports as artifacts, and comments on the PR.
 
 ## Making it required
 
 In **Settings → Branches → `main` → Require status checks**, add **`Bundle
-budget`** and **`Lighthouse CI`**. Once #152 lands, also add **`Lighthouse CI
-(preview)`**.
+budget`**. Requiring **`Lighthouse CI`** as well only blocks PRs whose audited
+routes fail to load, because the scores are warnings.
 
 ## Deliberate-regression verification
 
-On a local branch, `components/Shell.tsx` was changed to import ~150 KB of
-incompressible data and block the main thread for 600 ms at module load. After
-a rebuild:
+When the gates were introduced, `components/Shell.tsx` was changed on a local
+branch to import ~150 KB of incompressible data and block the main thread for
+600 ms at module load. After a rebuild, the bundle gate failed:
 
 ```
 Bundle budget   ❌  / initial JS 489.0 KB > 360.0 KB, total JS 506.5 KB > 380.0 KB,
                     largest chunk 161.0 KB > 80.0 KB
-Lighthouse CI   ❌  categories.performance 0.77 < 0.9 (all 3 runs),
-                    total-blocking-time 541.5 ms > 300 ms
 ```
 
-Reverting the change brought both gates back to passing.
+Lighthouse performance also dropped to 0.77. With today's config that is a
+warning, not a failure.
+
+Reverting the change brought the bundle gate back to passing.
 
 Reproduce it locally:
 

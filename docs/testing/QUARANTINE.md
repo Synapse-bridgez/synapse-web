@@ -124,8 +124,8 @@ visible. An expiry in the past at review time is a rejection, not a formality.
 ## Adding a test to quarantine
 
 Before adding an entry, confirm the test is a genuine chronic offender (≥ 5
-flaky observations and ≥ 10 % flake rate). Run `npm run test:flake-history --
---enforce` to see the current list.
+flaky observations and ≥ 10 % flake rate). Run
+`node scripts/test/flake-history.mjs --enforce` to see the current list.
 
 1. **Open an issue** for the underlying cause if one does not already exist.
    The issue number is required; without it the entry is rejected by the
@@ -178,14 +178,14 @@ A JSON array of quarantine entries. Every field is required and every entry
 must be an object; an entry missing any field is rejected when the file is
 read.
 
-| Field       | Type    | Required | Meaning and allowed values                                                                                                                               |
-| ----------- | ------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`        | string  | yes      | The full Vitest test id, exactly as printed by `flake-history --enforce`: `<file path> :: <describe block> > <it block>`. Must match a test in the history. |
-| `owner`     | string  | yes      | GitHub handle of the person accountable for the fix, e.g. `"@someone"`.                                                                                  |
-| `issue`     | integer | yes      | Tracking issue number, as a bare integer with no `#` prefix, e.g. `173`.                                                                                 |
-| `addedAt`   | string  | yes      | ISO 8601 UTC timestamp of when the entry was added, e.g. `"2026-09-28T00:00:00.000Z"`.                                                                   |
+| Field       | Type    | Required | Meaning and allowed values                                                                                                                                   |
+| ----------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`        | string  | yes      | The full Vitest test id, exactly as printed by `flake-history --enforce`: `<file path> :: <describe block> > <it block>`. Must match a test in the history.  |
+| `owner`     | string  | yes      | GitHub handle of the person accountable for the fix, e.g. `"@someone"`.                                                                                      |
+| `issue`     | integer | yes      | Tracking issue number, as a bare integer with no `#` prefix, e.g. `173`.                                                                                     |
+| `addedAt`   | string  | yes      | ISO 8601 UTC timestamp of when the entry was added, e.g. `"2026-09-28T00:00:00.000Z"`.                                                                       |
 | `expiresAt` | string  | yes      | ISO 8601 UTC timestamp after which the entry no longer covers the test. Must be in the future at review time; at most 30 days after `addedAt` by convention. |
-| `note`      | string  | yes      | One sentence naming the environmental cause and what the fix requires.                                                                                  |
+| `note`      | string  | yes      | One sentence naming the environmental cause and what the fix requires.                                                                                       |
 
 Minimal valid entry:
 
@@ -208,7 +208,7 @@ in `flake-history.json` keeps the test's past observations either way.
 
 ### `docs/testing/flake-history.json`
 
-Written by `npm run test:flake-history` (and by the nightly
+Written by `node scripts/test/flake-history.mjs` (and by the nightly
 `.github/workflows/flake-history.yml` job, which opens a PR with the update).
 It is the input to flake-rate calculation and chronic-offender detection: the
 rate is the number of `1`s in a test's `window` divided by the window length,
@@ -217,34 +217,34 @@ rate. It is also what `--enforce` checks quarantine entries against.
 
 Top-level object:
 
-| Field        | Type    | Meaning and allowed values                                                                                     |
-| ------------ | ------- | -------------------------------------------------------------------------------------------------------------- |
-| `version`    | integer | Schema version of the file. Currently `1`.                                                                     |
+| Field        | Type    | Meaning and allowed values                                                                                    |
+| ------------ | ------- | ------------------------------------------------------------------------------------------------------------- |
+| `version`    | integer | Schema version of the file. Currently `1`.                                                                    |
 | `windowRuns` | integer | Maximum number of observations kept per test. Currently `30`; older observations are dropped from the window. |
-| `updatedAt`  | string  | ISO 8601 UTC timestamp of the last fold-in.                                                                    |
-| `runs`       | array   | Bounded list of recent run summaries, newest last.                                                             |
-| `tests`      | object  | Map keyed by full test id (the same string used for `id` in `quarantine.json`).                                |
+| `updatedAt`  | string  | ISO 8601 UTC timestamp of the last fold-in.                                                                   |
+| `runs`       | array   | Bounded list of recent run summaries, newest last.                                                            |
+| `tests`      | object  | Map keyed by full test id (the same string used for `id` in `quarantine.json`).                               |
 
 Each element of `runs`:
 
-| Field    | Type    | Meaning and allowed values                                                       |
-| -------- | ------- | -------------------------------------------------------------------------------- |
-| `at`     | string  | ISO 8601 UTC timestamp of the run.                                               |
-| `commit` | string  | Git commit SHA the run was executed against.                                     |
-| `tests`  | integer | Total number of tests observed in the run.                                       |
-| `flaky`  | integer | Number of tests that were flaky in the run.                                      |
-| `failed` | integer | Number of tests that failed after all retries in the run.                        |
+| Field    | Type    | Meaning and allowed values                                |
+| -------- | ------- | --------------------------------------------------------- |
+| `at`     | string  | ISO 8601 UTC timestamp of the run.                        |
+| `commit` | string  | Git commit SHA the run was executed against.              |
+| `tests`  | integer | Total number of tests observed in the run.                |
+| `flaky`  | integer | Number of tests that were flaky in the run.               |
+| `failed` | integer | Number of tests that failed after all retries in the run. |
 
 Each value in the `tests` map:
 
-| Field             | Type    | Meaning and allowed values                                                                                     |
-| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
-| `file`            | string  | Path of the test file, e.g. `"components/ui/Badge.test.tsx"`.                                                  |
-| `window`          | string  | Bounded observation window, one character per run, oldest first, at most `windowRuns` characters. Alphabet: `0` passed first time, `1` flaky, `2` failed. Skipped tests add no character. |
-| `lastSeenAt`      | string  | ISO 8601 UTC timestamp of the most recent observation.                                                         |
-| `lastFlakyAt`     | string  | ISO 8601 UTC timestamp of the most recent `1` observation, or `null` if the test has never been flaky.         |
-| `lastFlakyCommit` | string  | Commit SHA of the most recent `1` observation, or `null` if the test has never been flaky.                     |
-| `lastFailedAt`    | string  | ISO 8601 UTC timestamp of the most recent `2` observation, or `null` if the test has never failed.             |
+| Field             | Type   | Meaning and allowed values                                                                                                                                                                |
+| ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`            | string | Path of the test file, e.g. `"components/ui/Badge.test.tsx"`.                                                                                                                             |
+| `window`          | string | Bounded observation window, one character per run, oldest first, at most `windowRuns` characters. Alphabet: `0` passed first time, `1` flaky, `2` failed. Skipped tests add no character. |
+| `lastSeenAt`      | string | ISO 8601 UTC timestamp of the most recent observation.                                                                                                                                    |
+| `lastFlakyAt`     | string | ISO 8601 UTC timestamp of the most recent `1` observation, or `null` if the test has never been flaky.                                                                                    |
+| `lastFlakyCommit` | string | Commit SHA of the most recent `1` observation, or `null` if the test has never been flaky.                                                                                                |
+| `lastFailedAt`    | string | ISO 8601 UTC timestamp of the most recent `2` observation, or `null` if the test has never failed.                                                                                        |
 
 ## Choosing between fixing and quarantining
 
@@ -272,12 +272,12 @@ What not to do:
 ## Commands
 
 ```bash
-npm test                                        # retries on; prints the flake report
-FLAKE_RETRY=0 npm test                          # no retries: the real first-attempt pass rate
-npm run test:flake-history                      # fold the last run in and report offenders
-npm run test:flake-history -- --no-merge        # report without writing the history
-npm run test:flake-history -- --enforce         # exit non-zero on an unquarantined offender
-npm run test:flake-history -- --rate=0.05 --min-observations=10
+npm test                                         # retries on; prints the flake report
+FLAKE_RETRY=0 npm test                           # no retries: the real first-attempt pass rate
+node scripts/test/flake-history.mjs              # fold the last run in and report offenders
+node scripts/test/flake-history.mjs --no-merge   # report without writing the history
+node scripts/test/flake-history.mjs --enforce    # exit non-zero on an unquarantined offender
+node scripts/test/flake-history.mjs --rate=0.05 --min-observations=10
 ```
 
 Exit codes: `0` nothing to do, `1` an unquarantined chronic offender (with

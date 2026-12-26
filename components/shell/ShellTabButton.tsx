@@ -1,8 +1,11 @@
 import type { KeyboardEvent } from "react";
 import type { Tab } from "@/components/Shell";
 import { AMBER, DIM, MONO } from "@/lib/constants";
+import { TAB_PANEL_ID } from "@/lib/tabs";
 
 interface ShellTabButtonProps {
+  /** DOM id, referenced by the tab panel's `aria-labelledby`. */
+  id: string;
   /** The tab this button represents. */
   tab: Tab;
   /** Whether this tab is currently selected. */
@@ -16,6 +19,7 @@ interface ShellTabButtonProps {
 }
 
 export function ShellTabButton({
+  id,
   tab,
   active,
   mobile,
@@ -25,12 +29,12 @@ export function ShellTabButton({
 }: ShellTabButtonProps) {
   return (
     <button
-      id={`tab-${tab}`}
+      id={id}
       className="shell-tab"
       type="button"
       role="tab"
       aria-selected={active}
-      aria-controls={`tabpanel-${tab}`}
+      aria-controls={TAB_PANEL_ID}
       tabIndex={active ? 0 : -1}
       data-tour={tab}
       onClick={onSelect}

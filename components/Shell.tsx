@@ -35,7 +35,15 @@ import { NoWalletGuidance } from "@/components/wallet/NoWalletGuidance";
 import { Profiled, ProfilerOverlay } from "@/lib/dev-tools/ProfilerOverlay";
 import { resolveActiveTab, visibleTabs, type FlagKey } from "@/lib/flags/definitions";
 import { useFlag, useFlags } from "@/lib/flags/FlagProvider";
-import { DEFAULT_TAB, TABS, tabFromPathname, tabPath, type Tab, type TabId } from "@/lib/tabs";
+import {
+  DEFAULT_TAB,
+  TAB_PANEL_ID,
+  TABS,
+  tabButtonId,
+  tabFromPathname,
+  tabPath,
+  type Tab,
+} from "@/lib/tabs";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ShellTabButton } from "@/components/shell/ShellTabButton";
 
@@ -548,6 +556,7 @@ export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: TabId }) {
           {shownTabs.map((tabKey, index) => (
             <ShellTabButton
               key={tabKey}
+              id={tabButtonId(tabKey)}
               tab={tabKey}
               active={tab === tabKey}
               mobile={isMobile}
@@ -560,9 +569,9 @@ export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: TabId }) {
         {/* ── Body ── */}
         <main
           className="shell-main"
-          id={`tabpanel-${tab}`}
+          id={TAB_PANEL_ID}
           role="tabpanel"
-          aria-labelledby={`tab-${tab}`}
+          aria-labelledby={tabButtonId(tab)}
           tabIndex={-1}
           style={{ overflowX: "hidden" }}
         >

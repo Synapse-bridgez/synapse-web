@@ -34,24 +34,24 @@ Both hooks source `.husky/_lib.sh` for consistent behaviour. See
 
 Two suites, two runners, two CI jobs.
 
-| Suite          | Runner         | Location                 | What it covers                       |
-| ---------------------- | -------------- | ------------------------ | ------------------------------------ |
-| `npm run test` | Vitest + jsdom | `*.test.ts(x)` colocated | Logic and component behaviour        |
-| `npm run e2e`  | Playwright     | `e2e/*.spec.ts`          | The built app in each browser engine |
+| Suite                 | Runner         | Location                 | What it covers                |
+| --------------------- | -------------- | ------------------------ | ----------------------------- |
+| `npm run test`        | Vitest + jsdom | `*.test.ts(x)` colocated | Logic and component behaviour |
+| `npx playwright test` | Playwright     | `e2e/*.spec.ts`          | The running app in Chromium   |
 
 Vitest files live next to the module they test (`lib/utils.test.ts`,
 `components/ui/Badge.test.tsx`). `e2e/` is excluded from Vitest's collect globs
 because both runners default to matching `*.spec.ts`.
 
-The e2e suite needs browsers once:
+The e2e suite needs a browser once:
 
 ```bash
-npm run e2e:install
-npm run e2e
+npx playwright install chromium
+npx playwright test
 ```
 
-`npm run e2e` builds and starts the production app on port 3100 before running
-the specs, so the first run takes a minute. Port 3100 is used so it can never
+`npx playwright test` starts the dev server on port 3100 before running the
+specs, so the first run takes a minute. Port 3100 is used so it can never
 attach to a `npm run dev` server you already have on 3000.
 
 ## What CI runs
@@ -93,7 +93,7 @@ The docs site is a static build of `docs/*.md` with no framework and no new
 dependencies:
 
 ```bash
-npm run docs:build
+node scripts/docs/build.mjs --out docs-dist
 ```
 
 Things worth knowing before you edit `docs/`:
@@ -112,7 +112,7 @@ Things worth knowing before you edit `docs/`:
   sorts the sidebar. A page missing either fails the build.
 - **Links should be relative** (`./architecture/`) so the site works when
   deployed under a sub-path such as GitHub Pages' `/synapse-web/`.
-- Adding a page means adding an `npm run docs:build` check locally. The deploy
+- Adding a page means running `node scripts/docs/build.mjs --out docs-dist` locally. The deploy
   workflow rebuilds on every merge to `main`, so a page that builds locally is
   live on the next merge.
 

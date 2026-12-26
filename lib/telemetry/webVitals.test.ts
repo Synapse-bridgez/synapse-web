@@ -5,6 +5,7 @@ import {
   sendWebVitalsMetric,
   type WebVitalsMetric,
 } from "./webVitals";
+import * as telemetry from "./index";
 
 describe("Core Web Vitals Telemetry Suite", () => {
   beforeEach(() => {
@@ -47,6 +48,46 @@ describe("Core Web Vitals Telemetry Suite", () => {
     it("evaluates deterministic random values", () => {
       expect(shouldSample(0.5, () => 0.4)).toBe(true);
       expect(shouldSample(0.5, () => 0.6)).toBe(false);
+    });
+  });
+
+  describe("budget breaches (#681)", () => {
+    const config = { endpoint: "/api/telemetry/vitals", sampleRate: 1.0 };
+
+    beforeEach(() => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response()));
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("sends one event with the metric name, value and budget when over budget", () => {
+      const logEvent = vi.spyOn(telemetry, "logEvent").mockImplementation(() => {});
+      sendWebVitalsMetric({ id: "v1", name: "LCP", value: 3200.5 }, config);
+
+      expect(logEvent).toHaveBeenCalledTimes(1);
+      expect(logEvent).toHaveBeenCalledWith(telemetry.WEB_VITALS_BUDGET_EXCEEDED_EVENT, {
+        metric: "LCP",
+        value: 3200.5,
+        budget: 2500,
+      });
+    });
+
+    it.each([
+      ["within budget", "LCP", 2100],
+      ["exactly on budget", "CLS", 0.1],
+      ["without a budget", "custom-metric", 99_999],
+    ])("sends no event for a metric %s", (_case, name, value) => {
+      const logEvent = vi.spyOn(telemetry, "logEvent").mockImplementation(() => {});
+      sendWebVitalsMetric({ id: "v1", name, value }, config);
+      expect(logEvent).not.toHaveBeenCalled();
+    });
+
+    it("sends no event when the session is sampled out", () => {
+      const logEvent = vi.spyOn(telemetry, "logEvent").mockImplementation(() => {});
+      sendWebVitalsMetric({ id: "v1", name: "LCP", value: 9000 }, { ...config, sampleRate: 0 });
+      expect(logEvent).not.toHaveBeenCalled();
     });
   });
 
