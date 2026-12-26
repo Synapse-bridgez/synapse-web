@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Tests for the synthetic health endpoint's contract.
@@ -33,6 +33,44 @@ async function callRoute(getHealth: () => Promise<unknown>) {
   const body = await response.json();
   return { status: response.status, body, headers: response.headers, warn, debug };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("GET /api/health failure logging (#680)", () => {
+  const failures: Array<[string, () => Promise<unknown>, string]> = [
+    ["reports unreachable", async () => UNREACHABLE, "connection refused"],
+    [
+      "throws",
+      async () => {
+        throw new Error("probe exploded");
+      },
+      "probe exploded",
+    ],
+  ];
+
+  it.each(failures)("writes one error line when the probe %s", async (_name, probe, message) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { status } = await callRoute(probe);
+
+    expect(status).toBe(503);
+    expect(error).toHaveBeenCalledTimes(1);
+    const entry = JSON.parse(error.mock.calls[0]![0] as string);
+    expect(entry).toMatchObject({ check: "rpc", error: message });
+    expect(Number.isNaN(Date.parse(entry.timestamp))).toBe(false);
+  });
+
+  it("writes no error line when healthy", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { status } = await callRoute(async () => REACHABLE);
+
+    expect(status).toBe(200);
+    expect(error).not.toHaveBeenCalled();
+  });
+});
 
 describe("GET /api/health", () => {
   it("returns 200 with both states reported when healthy", async () => {

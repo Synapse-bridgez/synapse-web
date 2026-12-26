@@ -1,9 +1,29 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, expectTypeOf } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_TAB, TAB_ROUTES, TABS, isTab, tabFromPathname, tabPath } from "./tabs";
+import {
+  DEFAULT_TAB,
+  TAB_IDS,
+  TAB_ROUTES,
+  TABS,
+  isTab,
+  tabFromPathname,
+  tabPath,
+  type TabId,
+} from "./tabs";
 
 const REPO_ROOT = join(__dirname, "..");
+
+describe("TAB_IDS / TabId", () => {
+  it("lists exactly the registered tabs, in order", () => {
+    expect(TAB_IDS).toEqual(["dashboard", "transactions", "admin", "docs"]);
+    expect(TAB_IDS).toEqual(TABS);
+  });
+
+  it("is a union of the tab ids rather than a plain string", () => {
+    expectTypeOf<TabId>().toEqualTypeOf<"dashboard" | "transactions" | "admin" | "docs">();
+  });
+});
 
 describe("isTab", () => {
   it("accepts every declared tab", () => {

@@ -99,3 +99,68 @@ export function useDebouncedAnnounce(delay = 400) {
     }, delay);
   };
 }
+
+/** How long a message stays in the region before a waiting one replaces it. */
+export const ANNOUNCEMENT_HOLD_MS = 150;
+/** How long the region stays empty between two messages. */
+export const ANNOUNCEMENT_GAP_MS = 50;
+/** How long the last message stays before it is cleared as stale. */
+export const ANNOUNCEMENT_CLEAR_MS = 5000;
+
+export interface AnnouncementQueue {
+  push: (message: string) => void;
+  /** Cancels pending writes. The queue must not be used afterwards. */
+  dispose: () => void;
+}
+
+/**
+ * Feeds one live region through `write`, one message at a time.
+ *
+ * Screen readers only hear the final text when a region changes twice in one
+ * tick, and hear nothing when it is set to the text it already holds. So each
+ * message is held briefly, the region is emptied, and only then is the next one
+ * written. The last message is cleared after {@link ANNOUNCEMENT_CLEAR_MS} so
+ * stale text is not re-read on navigation.
+ */
+export function createAnnouncementQueue(write: (text: string) => void): AnnouncementQueue {
+  const waiting: string[] = [];
+  let state: "empty" | "holding" | "showing" | "clearing" = "empty";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const showNext = () => {
+    const message = waiting.shift();
+    if (message === undefined) {
+      state = "empty";
+      return;
+    }
+    write(message);
+    state = "holding";
+    timer = setTimeout(() => {
+      if (waiting.length > 0) {
+        clear();
+        return;
+      }
+      state = "showing";
+      timer = setTimeout(clear, ANNOUNCEMENT_CLEAR_MS - ANNOUNCEMENT_HOLD_MS);
+    }, ANNOUNCEMENT_HOLD_MS);
+  };
+
+  const clear = () => {
+    clearTimeout(timer);
+    write("");
+    state = "clearing";
+    timer = setTimeout(showNext, ANNOUNCEMENT_GAP_MS);
+  };
+
+  return {
+    push(message) {
+      waiting.push(message);
+      if (state === "empty") showNext();
+      else if (state === "showing") clear();
+    },
+    dispose() {
+      clearTimeout(timer);
+      waiting.length = 0;
+    },
+  };
+}

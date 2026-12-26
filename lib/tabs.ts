@@ -27,7 +27,14 @@
 
 export const TABS = ["dashboard", "transactions", "admin", "docs"] as const;
 
-export type Tab = (typeof TABS)[number];
+/** Every valid tab id, derived from {@link TABS} so the list exists only once. */
+export type TabId = (typeof TABS)[number];
+
+/** Every tab id, in display order. */
+export const TAB_IDS: readonly TabId[] = TABS;
+
+/** Alias of {@link TabId}, kept for existing importers. */
+export type Tab = TabId;
 
 /** The tab shown when no tab is in the path, i.e. at `/`. */
 export const DEFAULT_TAB: Tab = "dashboard";

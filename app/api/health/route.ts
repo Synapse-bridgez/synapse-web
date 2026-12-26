@@ -44,6 +44,21 @@ function parsePagination(searchParams: URLSearchParams) {
   };
 }
 
+/**
+ * Writes the one `console.error` line that tells an operator which dependency
+ * check caused a non-200. JSON keeps it on a single line for log aggregators.
+ */
+function logFailedCheck(check: string, error: string | undefined): void {
+  console.error(
+    JSON.stringify({
+      event: "health_check_failed",
+      check,
+      error: error ?? "unknown error",
+      timestamp: new Date().toISOString(),
+    }),
+  );
+}
+
 export async function GET(request?: Request) {
   const pagination = parsePagination(
     new URLSearchParams(request ? new URL(request.url).search : ""),
@@ -71,6 +86,7 @@ export async function GET(request?: Request) {
       ok: false,
       error: message,
     });
+    logFailedCheck("rpc", message);
     return NextResponse.json(
       {
         status: "error",
@@ -99,6 +115,7 @@ export async function GET(request?: Request) {
       ok: false,
       error: rpcResult.error,
     });
+    logFailedCheck("rpc", rpcResult.error);
   }
 
   const body = {

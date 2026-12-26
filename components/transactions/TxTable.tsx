@@ -1,9 +1,9 @@
 "use client";
-import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { LiveRegion } from "@/components/ui/LiveRegion";
 import { AMBER, BG3, BORDER, DIM, MONO } from "@/lib/constants";
+import { announce } from "@/lib/a11y/announce";
 import { shortId, elapsed, formatAmount } from "@/lib/utils";
 import { isTerminalStatus, type TransactionStatus } from "@/lib/soroban/types";
 import type { Transaction } from "@/lib/types";
@@ -227,6 +227,12 @@ export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
     setPage(1);
   }
 
+  // The layout already mounts a live region; a second one here would read every
+  // announcement twice.
+  useEffect(() => {
+    if (announcement) announce(announcement);
+  }, [announcement]);
+
   // Sort once per `txs` identity. Parent re-renders (filter typing, selection
   // toggles, modal open/close) pass the same array and reuse this result.
   const sortedTxs = useMemo(() => [...txs].sort(compareTxs), [txs]);
@@ -237,7 +243,6 @@ export function TxTable({ txs, onSelect, announcement }: TxTableProps) {
 
   return (
     <div>
-      <LiveRegion message={announcement ?? ""} />
       {/* Mobile-first: below the md breakpoint (768px) the dense grid degrades to
           stacked cards so every column stays reachable without horizontal scroll. */}
       <div className="md:hidden">

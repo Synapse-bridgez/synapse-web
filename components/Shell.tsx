@@ -115,8 +115,8 @@ function getPreferredTheme(): Theme {
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
-export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: Tab }) {
-  const [selectedTab, setSelectedTab] = useState<Tab>(
+export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: TabId }) {
+  const [selectedTab, setSelectedTab] = useState<TabId>(
     () =>
       tabFromPathname(typeof window !== "undefined" ? window.location.pathname : null) ?? initialTab
   );
@@ -147,7 +147,7 @@ export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: Tab }) {
 
   // A tab can be switched off remotely while it is open; re-validate on every render.
   const shownTabs = visibleTabs(TABS, isFlagEnabled);
-  const tab: Tab = resolveActiveTab(TABS, selectedTab, isFlagEnabled) ?? DEFAULT_TAB;
+  const tab: TabId = resolveActiveTab(TABS, selectedTab, isFlagEnabled) ?? DEFAULT_TAB;
 
   const connected = address !== null;
   const canSwitch = connected && accounts.length > 1;
@@ -157,7 +157,7 @@ export function Shell({ initialTab = DEFAULT_TAB }: { initialTab?: Tab }) {
   const navRef = useRef<HTMLElement>(null);
 
   // Selecting a tab updates the URL in-place so each tab is linkable.
-  const handleTabSelect = useCallback((next: Tab) => {
+  const handleTabSelect = useCallback((next: TabId) => {
     setSelectedTab(next);
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", tabPath(next));
