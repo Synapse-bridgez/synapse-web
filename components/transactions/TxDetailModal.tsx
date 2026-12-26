@@ -103,24 +103,6 @@ function Field({ label, value }: { label: string; value?: React.ReactNode }) {
 export function TxDetailModal({ open = true, onClose, tx: rawTx }: TxDetailModalProps) {
   const headingId = useId();
   const modalRef = useRef<HTMLDivElement | null>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-
-  useFocusTrap(modalRef, open);
-
-  // Remember the element that opened the modal so focus can be restored on close.
-  useEffect(() => {
-    if (!open) return;
-    if (typeof document !== "undefined") {
-      openerRef.current = document.activeElement as HTMLElement | null;
-    }
-    return () => {
-      const opener = openerRef.current;
-      openerRef.current = null;
-      if (opener && typeof opener.focus === "function" && document.contains(opener)) {
-        opener.focus();
-      }
-    };
-  }, [open]);
 
   // Hide background content from assistive technology while the modal is open.
   useEffect(() => {
@@ -155,6 +137,10 @@ export function TxDetailModal({ open = true, onClose, tx: rawTx }: TxDetailModal
       }
     };
   }, [open]);
+
+  // Must stay below the effect above: cleanups run in declaration order, and the
+  // opener cannot take focus back until `inert` has been removed from it.
+  useFocusTrap(modalRef, { enabled: open, onEscape: onClose });
 
   if (!open) return null;
   const tx = toView(rawTx);
